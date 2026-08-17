@@ -392,14 +392,15 @@ Issues and pull requests are welcome. Useful things to know:
 - [TrinityCore](https://www.trinitycore.org/) — the server core underneath.
 - [StormLib](https://github.com/ladislav-zezula/StormLib) by **Ladislav Zezula** (MIT) — MPQ archive
   reading. `tools/mpqextractor.exe` is a small command-line wrapper around it, used to extract client
-  textures and icons. Full notice in [LICENSE](LICENSE).
+  textures and icons. Full notice in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 
 [MIT](LICENSE) © 2026 Alexandr (MrGreenCheezz)
 
-`tools/mpqextractor.exe` is redistributed under the MIT license of StormLib; its copyright notice is
-reproduced in [LICENSE](LICENSE) under *Third-party notices*.
+`tools/mpqextractor.exe` is redistributed under StormLib's MIT license — see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). No World of Warcraft game data ships in this
+repository.
 
 ## Not affiliated with Blizzard Entertainment
 

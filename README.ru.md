@@ -398,14 +398,16 @@ Issues и pull request'ы приветствуются. Что полезно з
 - [TrinityCore](https://www.trinitycore.org/) — ядро сервера под ним.
 - [StormLib](https://github.com/ladislav-zezula/StormLib), автор **Ладислав Зезула** (MIT) — чтение
   MPQ-архивов. `tools/mpqextractor.exe` — небольшая обёртка командной строки вокруг него, нужна для
-  распаковки текстур интерфейса и иконок. Полный текст уведомления — в [LICENSE](LICENSE).
+  распаковки текстур интерфейса и иконок. Полный текст уведомления — в
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Лицензия
 
 [MIT](LICENSE) © 2026 Alexandr (MrGreenCheezz)
 
-`tools/mpqextractor.exe` распространяется по лицензии MIT самой StormLib; уведомление об авторских
-правах воспроизведено в [LICENSE](LICENSE) в разделе *Third-party notices*.
+`tools/mpqextractor.exe` распространяется по лицензии MIT самой StormLib — см.
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Никакие данные игры World of Warcraft в этом
+репозитории не распространяются.
 
 ## Не связано с Blizzard Entertainment
 
