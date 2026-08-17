@@ -1,0 +1,112 @@
+// Печать кода раздела «Мир и события»: игровые события, рыбалка, маршруты полётов.
+
+import { constantName, quote } from "../../shared/model.mjs";
+import { hasId, idOf, Writer } from "./emit.mjs";
+
+const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
+const pos = (point) => `{ map: ${point.map}, x: ${point.x}, y: ${point.y}, z: ${point.z}, o: ${point.o ?? 0} }`;
+
+/** Строки добычи с поддержкой групп («выпадает один из»). */
+export function lootCall(row, ctx) {
+    const args = [idOf(row.item, ctx), row.chance, row.min, row.max];
+    if (row.group > 0) args.push("false", row.group);
+    return `addItem(${args.join(", ")})`;
+}
+
+export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
+    const writer = new Writer();
+    const ctx = { imports: new Set() };
+    const label = ir.name?.ru || ir.id;
+    const done = (variable, imports = ["std"]) => ({ variable, code: writer.text(), imports, crossImports: [...ctx.imports] });
+
+    switch (ir.mode) {
+        case "game-event": {
+            const variable = constantName("WORLD", ir.id);
+            writer.banner(label, ir.comment);
+            writer.line(`export const ${variable} = std.GameEvents.create(MODULE, ${quote(ir.id)});`);
+            writer.line(`${variable}.row.description.set(${quote(ir.name?.ru || ir.id)}); // у события нет имени — только описание в базе`);
+            writer.line(`${variable}.Type.${ir.worldEvent ? "WORLD_EVENT" : "NORMAL"}.set();`);
+            switch (ir.schedule) {
+                case "yearly":
+                    writer.line(`// Ежегодно: месяц, день, час, минута начала`);
+                    writer.line(`${variable}.Occurrence.setYearly(${ir.month}, ${ir.day}, ${ir.hour}, ${ir.minute});`);
+                    break;
+                case "weekly":
+                    writer.line(`${variable}.Occurrence.setWeekly(${quote(ir.weekday)}, ${ir.hour}, ${ir.minute});`);
+                    break;
+                case "daily":
+                    writer.line(`${variable}.Occurrence.setDaily(${ir.hour}, ${ir.minute});`);
+                    break;
+                case "hourly":
+                    writer.line(`${variable}.Occurrence.setHourly(${ir.hour}, ${ir.minute});`);
+                    break;
+                case "once":
+                default: {
+                    writer.line("// Разовое событие: начало и конец по датам, период — больше срока жизни события");
+                    writer.line(`${variable}.Occurrence.StartDate.set(${ir.year}, ${ir.month}, ${ir.day}, ${ir.hour}, ${ir.minute});`);
+                    writer.line(`${variable}.Occurrence.EndDate.set(${ir.year + 1}, ${ir.month}, ${ir.day}, ${ir.hour}, ${ir.minute});`);
+                    writer.line(`${variable}.Occurrence.Period.set(10, "YEARS"); // период заведомо больше окна — событие не повторится`);
+                    break;
+                }
+            }
+            writer.line(`${variable}.Duration.set(${ir.durationHours}, "HOURS");`);
+            if (ir.schedule === "daily" && ir.durationHours >= 24) warnings.push(`«${label}»: ежедневное событие длится ${ir.durationHours} ч — это не короче суток, событие никогда не закончится.`);
+            if (ir.schedule === "weekly" && ir.durationHours >= 168) warnings.push(`«${label}»: еженедельное событие длится дольше недели.`);
+            writer.line(`// Привязка: у существ и объектов есть поле «появляется только во время события», у заданий — «доступно только во время события» (выдача включается вместе с событием у NPC-стартера).`);
+            return done(variable);
+        }
+        case "fishing": {
+            const variable = constantName("WORLD", ir.id);
+            writer.banner(label, ir.comment);
+            if (!ir.area) warnings.push(`«${label}»: не выбрана зона — добыча рыбалки не привязана.`);
+            if (ir.loot.length === 0) warnings.push(`«${label}»: список улова пуст.`);
+            writer.line(`// Таблица рыбалки зоны ${ir.area}: номер таблицы = номер зоны (AreaTable)`);
+            writer.line(`export const ${variable} = std.Loot.Fishing.load(${ir.area});`);
+            if (ir.replace) {
+                writer.line("// Существующие строки удаляем: улов задаётся заново");
+                writer.line(`for (const row of ${variable}.rows) (row as any).delete(); // у строк добычи delete() есть, но не в типе`);
+            }
+            for (const row of ir.loot) writer.line(`${variable}.${lootCall(row, ctx)};`);
+            if (ir.skill > 0) {
+                writer.line(`// Минимальный навык рыбалки в зоне (skill_fishing_base_level)`);
+                writer.line(`std.Areas.load(${ir.area}).Fishing.Skill.set(${ir.skill});`);
+            }
+            return done(variable);
+        }
+        case "flight-path": {
+            const variable = constantName("WORLD", ir.id);
+            writer.banner(label, ir.comment);
+            if (!ir.start || !ir.end) {
+                warnings.push(`«${label}»: нужны обе площадки (по одной точке у А и Б).`);
+                writer.line(`// Маршрут не собран: не заданы точки площадок.`);
+                return done(constantName("WORLD", ir.id));
+            }
+            const vertices = [ir.start, ...ir.points, ir.end];
+            writer.line("// Двусторонний маршрут: первая и последняя точки становятся площадками (TaxiNodes),");
+            writer.line("// остальные — путь полёта. Стоимость в меди, маунт 0 — грифон/виверна по умолчанию.");
+            writer.line(`export const ${variable} = std.Taxi.createBi(MODULE, ${quote(ir.id)}, "FLIGHTPATH", ${ir.costCopper}, ${ir.mount}, [`);
+            for (const point of vertices) writer.line(`    ${pos(point)},`);
+            writer.line("], true);");
+            if (ir.startName?.ru || ir.startName?.en) writer.line(`${variable}.StartName.set(${loc(ir.startName)});`);
+            if (ir.endName?.ru || ir.endName?.en) writer.line(`${variable}.EndName.set(${loc(ir.endName)});`);
+            if (ir.points.length === 0) warnings.push(`«${label}»: без промежуточных точек маунт полетит по прямой — сквозь горы.`);
+            if (ir.flightMasters) {
+                writer.blank();
+                writer.line("// Распорядители полётов: копии существа-образца рядом с площадками (связь с площадкой — по расстоянию).");
+                [["a", ir.start, ir.startName], ["b", ir.end, ir.endName]].forEach(([suffix, point, name]) => {
+                    const npc = constantName("WORLD", `${ir.id}-fm-${suffix}`);
+                    writer.line(`export const ${npc} = std.CreatureTemplates.create(MODULE, ${quote(`${ir.id}-flightmaster-${suffix}`)}, ${ir.flightMasterTemplate});`);
+                    if (name?.ru) writer.line(`${npc}.Subname.set(${loc({ ru: `Распорядитель полётов: ${name.ru}`, en: name.en ? `Flight Master: ${name.en}` : "" })});`);
+                    writer.line(`${npc}.NPCFlags.set(["GOSSIP", "FLIGHT_MASTER"]);`);
+                    writer.line(`${npc}.Spawns.add(MODULE, ${quote(`${ir.id}-flightmaster-${suffix}-spawn`)}, [${pos(point)}]);`);
+                });
+            }
+            return done(variable);
+        }
+        default:
+            throw new Error(`Неизвестный рецепт раздела «Мир»: ${ir.mode}`);
+    }
+}
+
+// hasId импортирован для будущих проверок ссылок; сейчас все ссылки раздела числовые.
+void hasId;

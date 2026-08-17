@@ -1,0 +1,13 @@
+{
+  "_comment": "Copy this file to studio.config.json and edit the paths. studio.config.json is gitignored because it holds machine-specific absolute paths. Every value here can also be set from the Settings screen in the UI.",
+
+  "installPath": "C:\\tswow\\tswow-install",
+  "dataset": "default.dataset",
+
+  "port": 8787,
+  "openBrowser": true,
+  "lang": "en",
+
+  "clientPath": "C:\\WoW-3.3.5a",
+  "iconsPath": ""
+}

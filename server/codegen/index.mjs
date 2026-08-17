@@ -1,0 +1,227 @@
+// Сборка готовых файлов датаскриптов из сущностей контента.
+
+import { isLocalRef, KINDS, quote, slugify } from "../../shared/model.mjs";
+import { KIND_RECIPES } from "../../shared/recipes/index.mjs";
+import { buildEntityCatalog } from "../catalog/entities.mjs";
+import { emitAchievement } from "./achievement.mjs";
+import { emitClasskit } from "./classkit.mjs";
+import { emitCreature } from "./creature.mjs";
+import { fileHeader, localizeCode } from "./emit.mjs";
+import { emitGameObject } from "./gameobject.mjs";
+import { emitGeneric } from "./generic.mjs";
+import { emitItem } from "./item.mjs";
+import { emitProfession } from "./profession.mjs";
+import { emitQuest } from "./quest.mjs";
+import { emitSpell } from "./spell.mjs";
+import { emitWorld } from "./world.mjs";
+
+/** Универсальная запись любого реестра — печатается по описанию из типов tswow. */
+function emitRegistryEntry(ir, catalog, _moduleName, warnings) {
+    const registry = buildEntityCatalog().registries.find((entry) => entry.name === ir.registry);
+    if (!registry) throw new Error(`Реестр «${ir.registry}» не найден в этой версии tswow.`);
+    return emitGeneric(ir, registry, warnings, catalog);
+}
+
+const EMITTERS = {
+    spell: emitSpell,
+    item: emitItem,
+    creature: emitCreature,
+    gameobject: emitGameObject,
+    quest: emitQuest,
+    profession: emitProfession,
+    achievement: emitAchievement,
+    classkit: emitClasskit,
+    world: emitWorld,
+    generic: emitRegistryEntry,
+};
+
+/** Промежуточное описание для сущности любого типа. */
+export function buildIR(entity) {
+    if (entity.kind === "generic") {
+        return {
+            kind: "generic",
+            id: entity.id,
+            label: entity.name?.ru || entity.id,
+            registry: entity.registry,
+            mode: entity.mode === "modify" ? "modify" : "create",
+            target: Number(entity.target) || 0,
+            parent: Number(entity.parent) || 0,
+            createExtra: entity.params?.createExtra ?? {},
+            values: entity.params?.values ?? {},
+            lists: entity.params?.lists ?? {},
+            effectOverrides: entity.params?.effectOverrides ?? [],
+            comment: entity.params?.comment ?? "",
+        };
+    }
+    const recipes = KIND_RECIPES[entity.kind];
+    if (!recipes) throw new Error(`Тип контента «${entity.kind}» пока не поддерживается конструктором.`);
+    return recipes.build(entity);
+}
+
+/** Код одной сущности (для предпросмотра). */
+export function emitEntity(entity, catalog, moduleName) {
+    const warnings = [];
+    const emitter = EMITTERS[entity.kind];
+    if (!emitter) throw new Error(`Тип контента «${entity.kind}» пока не поддерживается конструктором.`);
+    const ir = buildIR(entity);
+    const result = emitter(ir, catalog, moduleName, warnings);
+    return { ...result, warnings, ir };
+}
+
+/** Идентификаторы записей ЭТОГО ЖЕ раздела, на которые ссылается запись. */
+function localRefsOf(entity, kind) {
+    const found = new Set();
+    const visit = (value) => {
+        if (!value || typeof value !== "object") return;
+        if (isLocalRef(value)) {
+            if (value.local === kind) found.add(slugify(value.id));
+            return;
+        }
+        for (const item of Object.values(value)) visit(item);
+    };
+    visit(entity);
+    return found;
+}
+
+/**
+ * Порядок записей внутри одного файла. Ссылка на запись того же раздела
+ * печатается как `КОНСТАНТА.ID`, поэтому та должна быть объявлена выше —
+ * иначе сборка падает с ReferenceError. Остальное остаётся по алфавиту.
+ */
+function orderByLocalRefs(entities, kind, warnings) {
+    const byId = new Map(entities.map((entity) => [slugify(entity.id ?? ""), entity]));
+    const done = new Set();
+    const active = new Set();
+    const ordered = [];
+    let cycle;
+    const visit = (entity) => {
+        if (done.has(entity)) return;
+        active.add(entity);
+        for (const id of localRefsOf(entity, kind)) {
+            const target = byId.get(id);
+            if (!target || target === entity) continue;
+            if (active.has(target)) {
+                if (!cycle) cycle = [target, entity];
+                continue; // круг: разорвать его сами не можем
+            }
+            visit(target);
+        }
+        active.delete(entity);
+        done.add(entity);
+        ordered.push(entity);
+    };
+    for (const entity of entities) visit(entity);
+    if (!cycle) return ordered;
+    const label = (entity) => entity.name?.ru || entity.id;
+    warnings.push(`«${label(cycle[0])}» и «${label(cycle[1])}» ссылаются друг на друга — проверьте порядок вручную.`);
+    return entities;
+}
+
+/**
+ * Полный набор файлов модуля.
+ * @param {string} moduleName
+ * @param {Record<string, object[]>} entitiesByKind
+ * @param {object} catalog
+ */
+export function generateModule(moduleName, entitiesByKind, catalog) {
+    const warnings = [];
+    const outputs = [
+        {
+            file: "module",
+            code: [
+                fileHeader("Общие данные модуля.", moduleName),
+                "/** Имя модуля. Используется как пространство имён для всех созданных идентификаторов. */",
+                `export const MODULE = ${quote(moduleName)};`,
+                "",
+            ].join("\n"),
+        },
+    ];
+
+    // Порядок файлов важен: запись может ссылаться на запись другого файла
+    // (задание — на существо), а модули CommonJS не любят циклов. Поэтому файлы
+    // идут от «базовых» к «составным», и ссылки назад запрещены.
+    // «Мир» стоит до существ и объектов: их точки появления могут ссылаться на событие.
+    const ORDER = ["spell", "item", "world", "creature", "gameobject", "profession", "quest", "achievement", "classkit", "generic"];
+    const fileOrder = ORDER.map((kind) => KINDS[kind].file);
+
+    const pendingExtras = new Map(); // файл → [{code, imports}]
+    for (const kind of ORDER) {
+        const meta = KINDS[kind];
+        const entities = (entitiesByKind[kind] ?? []).filter((entity) => !entity.broken && entity.enabled !== false);
+        const emitter = EMITTERS[kind];
+        if (entities.length > 0 && !emitter) {
+            warnings.push(`Раздел «${meta.label}» пока не поддерживается конструктором — ${entities.length} шт. пропущено.`);
+        }
+
+        const imports = new Set(["std"]);
+        const crossImports = new Map(); // файл → Set констант
+        const blocks = [];
+        // Пустой раздел не пропускаем: ниже к нему могут добавиться хвосты из других файлов
+        for (const entity of emitter ? orderByLocalRefs(entities, kind, warnings) : []) {
+            try {
+                const ir = buildIR(entity);
+                // Рецепт мог заметить проблему сам (например, ссылка на свою запись
+                // там, где нужен номер) — его замечания попадают в общий список.
+                for (const note of ir.notes ?? []) warnings.push(`«${entity.name?.ru || entity.id}»: ${note}`);
+                const result = emitter(ir, catalog, moduleName, warnings);
+                for (const name of result.imports ?? []) imports.add(name);
+                for (const entry of result.crossImports ?? []) {
+                    const [file, constant] = entry.split("|");
+                    if (file === meta.file) continue; // своя же запись — import не нужен
+                    if (fileOrder.indexOf(file) > fileOrder.indexOf(meta.file)) {
+                        warnings.push(
+                            `«${entity.name?.ru || entity.id}»: ссылка на запись раздела «${file}» невозможна из раздела «${meta.label}» (порядок сборки). Укажите номер после первой сборки.`,
+                        );
+                        continue;
+                    }
+                    if (!crossImports.has(file)) crossImports.set(file, new Set());
+                    crossImports.get(file).add(constant);
+                }
+                for (const extra of result.extras ?? []) {
+                    if (!pendingExtras.has(extra.file)) pendingExtras.set(extra.file, []);
+                    pendingExtras.get(extra.file).push(extra);
+                }
+                blocks.push(result.code);
+            } catch (error) {
+                warnings.push(`«${entity.name?.ru || entity.id}»: ${error.message}`);
+            }
+        }
+        // Хвосты из других разделов, адресованные этому файлу
+        for (const extra of pendingExtras.get(meta.file) ?? []) {
+            for (const entry of extra.imports ?? []) {
+                const [file, constant] = entry.split("|");
+                if (file === meta.file) continue;
+                if (!crossImports.has(file)) crossImports.set(file, new Set());
+                crossImports.get(file).add(constant);
+            }
+            blocks.push(`\n${extra.code}\n`);
+        }
+        pendingExtras.delete(meta.file);
+        if (blocks.length === 0) continue;
+
+        const importList = [...imports].sort().join(", ");
+        const crossLines = [...crossImports.entries()]
+            .sort(([left], [right]) => fileOrder.indexOf(left) - fileOrder.indexOf(right))
+            .map(([file, constants]) => `import { ${[...constants].sort().join(", ")} } from "./${file}";`);
+        outputs.push({
+            file: meta.file,
+            code: [
+                fileHeader(`${meta.label} модуля.`, moduleName),
+                `import { ${importList} } from "wow/wotlk";`,
+                'import { MODULE } from "./module";',
+                ...crossLines,
+                "",
+                ...blocks,
+            ].join("\n"),
+        });
+    }
+
+    // Хвост, которому не нашлось файла: молча терять его нельзя — код бы просто не появился
+    for (const [file, list] of pendingExtras) {
+        warnings.push(`Дополнения к файлу «${file}» (${list.length} шт.) не попали в код: этот раздел собирается раньше того, который их создал.`);
+    }
+
+    // Шапки и служебные комментарии собраны без Writer — переводим их отдельно (при английском интерфейсе)
+    for (const output of outputs) output.code = localizeCode(output.code);
+    return { outputs, warnings };
+}

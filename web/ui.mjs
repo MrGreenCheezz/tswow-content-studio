@@ -1,0 +1,170 @@
+// Небольшой набор помощников для DOM. Никаких библиотек: студия должна
+// запускаться на голом Node из комплекта tswow.
+//
+// Локализация: все текстовые дети и подписи (title, placeholder, alt, aria-label),
+// проходящие через h()/mount(), прогоняются через t() из shared/i18n.mjs — так весь
+// интерфейс переводится, не трогая тысячи мест, где он строится.
+
+import { t } from "/shared/i18n.mjs";
+
+/** Атрибуты с текстом для человека — переводим. */
+const TEXT_ATTRIBUTES = new Set(["title", "placeholder", "alt", "aria-label", "label"]);
+
+/**
+ * Создание элемента: h("div", {class: "card"}, "текст", h("b", {}, "жирный"))
+ * Свойства: class, style (объект), onClick/onInput/..., dataset, любые атрибуты.
+ */
+export function h(tag, props = {}, ...children) {
+    const element = document.createElement(tag);
+    for (const [key, value] of Object.entries(props ?? {})) {
+        if (value === undefined || value === null || value === false) continue;
+        if (key === "class") element.className = value;
+        else if (key === "style" && typeof value === "object") Object.assign(element.style, value);
+        else if (key === "dataset") Object.assign(element.dataset, value);
+        else if (key.startsWith("on") && typeof value === "function") {
+            element.addEventListener(key.slice(2).toLowerCase(), value);
+        } else if (key === "value") element.value = value;
+        else if (key === "checked") element.checked = Boolean(value);
+        else if (value === true) element.setAttribute(key, "");
+        else element.setAttribute(key, TEXT_ATTRIBUTES.has(key) ? t(String(value)) : String(value));
+    }
+    append(element, children);
+    return element;
+}
+
+/**
+ * Элемент с чужим текстом: имя из игры, DBC или то, что ввёл пользователь.
+ * Такой текст нельзя пускать через t(): русская строка — это ключ словаря, и
+ * в английском режиме имя записи подменилось бы переводом.
+ */
+export function plain(tag, props = {}, value = "") {
+    const element = h(tag, props);
+    element.textContent = value === undefined || value === null ? "" : String(value);
+    return element;
+}
+
+function append(parent, children) {
+    for (const child of children.flat(4)) {
+        if (child === undefined || child === null || child === false) continue;
+        parent.append(child instanceof Node ? child : document.createTextNode(typeof child === "string" ? t(child) : String(child)));
+    }
+}
+
+export function clear(element) {
+    while (element.firstChild) element.removeChild(element.firstChild);
+    return element;
+}
+
+export function mount(element, ...children) {
+    clear(element);
+    append(element, children);
+    return element;
+}
+
+/** Всплывающее уведомление. */
+export function toast(message, kind = "") {
+    const root = document.getElementById("toasts");
+    const node = h("div", { class: `toast ${kind}` }, message);
+    root.append(node);
+    setTimeout(() => {
+        node.style.opacity = "0";
+        node.style.transition = "opacity .3s";
+        setTimeout(() => node.remove(), 320);
+    }, kind === "bad" ? 7000 : 3500);
+}
+
+/**
+ * Модальное окно. Возвращает промис с результатом (или undefined при отмене).
+ * body(close) должен вернуть содержимое.
+ */
+export function modal({ title, body, footer, width }) {
+    return new Promise((resolve) => {
+        const root = document.getElementById("modal-root");
+        // Окна умеют стоять стопкой (карточка заклинания поверх выбора заклинания):
+        // закрывается только своё, Escape — верхнее.
+        let backdrop;
+        const close = (result) => {
+            backdrop?.remove();
+            document.removeEventListener("keydown", onKey);
+            resolve(result);
+        };
+        const onKey = (event) => {
+            if (event.key === "Escape" && root.lastElementChild === backdrop) close(undefined);
+        };
+        document.addEventListener("keydown", onKey);
+
+        const dialog = h(
+            "div",
+            { class: "modal", style: width ? { width } : undefined },
+            h(
+                "header",
+                {},
+                h("div", { class: "grow" }, title),
+                h("button", { class: "btn small ghost", onClick: () => close(undefined) }, "Закрыть"),
+            ),
+            h("div", { class: "body" }, body(close)),
+            footer ? h("footer", {}, footer(close)) : null,
+        );
+
+        backdrop = h(
+            "div",
+            {
+                class: "modal-backdrop",
+                onClick: (event) => {
+                    if (event.target === backdrop) close(undefined);
+                },
+            },
+            dialog,
+        );
+        root.append(backdrop);
+    });
+}
+
+/** Подтверждение действия. */
+export async function confirmDialog(title, text, okLabel = "Да") {
+    const result = await modal({
+        title,
+        body: () => h("div", {}, text),
+        footer: (close) => [
+            h("button", { class: "btn", onClick: () => close(false) }, "Отмена"),
+            h("button", { class: "btn primary", onClick: () => close(true) }, okLabel),
+        ],
+    });
+    return result === true;
+}
+
+/** Ленивый ввод с задержкой — для поиска. */
+export function debounce(callback, delay = 220) {
+    let timer;
+    return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => callback(...args), delay);
+    };
+}
+
+function escapeHtml(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+const TOKENS =
+    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*")|(\b0x[0-9A-Fa-f]+\b|-?\b\d+(?:\.\d+)?\b)|(\b(?:import|export|const|from|if|return|new|as|any|function)\b)/g;
+
+/**
+ * Простейшая подсветка TypeScript для предпросмотра.
+ * Разбор идёт одним проходом: иначе разметка предыдущего правила попадает
+ * под следующее и ломает вывод.
+ */
+export function highlight(code) {
+    const classes = ["cm", "st", "nu", "kw"];
+    let result = "";
+    let last = 0;
+    let match;
+    TOKENS.lastIndex = 0;
+    while ((match = TOKENS.exec(code)) !== null) {
+        result += escapeHtml(code.slice(last, match.index));
+        const index = match.slice(1, 5).findIndex(Boolean);
+        result += `<span class="${classes[index]}">${escapeHtml(match[0])}</span>`;
+        last = match.index + match[0].length;
+    }
+    return result + escapeHtml(code.slice(last));
+}

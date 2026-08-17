@@ -1,0 +1,64 @@
+# ─── Local configuration ──────────────────────────────────────────────────────
+# Contains absolute paths to YOUR tswow install and WoW client, so it must never
+# be committed. Ship studio.config.example.json instead and let users copy it.
+studio.config.json
+
+# ─── Generated caches (large, fully rebuildable) ──────────────────────────────
+# cache/ holds the TDB SQL index (~18 MB), extracted FrameXML and extracted
+# client UI textures — currently ~59 MB. All of it regenerates on demand.
+cache/
+
+# Icons extracted from the client to PNG.
+icons/
+
+# Anything else unpacked out of a WoW client. Game assets are Blizzard's and
+# must not be redistributed.
+assets-extracted/
+*.mpq
+*.MPQ
+*.blp
+*.BLP
+
+# ─── Runtime output ───────────────────────────────────────────────────────────
+log.txt
+*.log
+npm-debug.log*
+
+# ─── Node ─────────────────────────────────────────────────────────────────────
+# The studio has zero dependencies, but keep this so a stray install cannot be
+# committed by accident.
+node_modules/
+package-lock.json
+.npm/
+
+# ─── Editors and tooling ──────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── AI agent workspaces ──────────────────────────────────────────────────────
+.claude/
+.serena/
+.aider*
+
+# ─── OS noise ─────────────────────────────────────────────────────────────────
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# ─── Scratch ──────────────────────────────────────────────────────────────────
+tmp/
+temp/
+*.bak
+*.orig
+*.rej
+
+# ─── Intentionally committed ──────────────────────────────────────────────────
+# tools/mpqextractor.exe (~410 KB) IS tracked on purpose: it is a local build of
+# StormLib (MIT, © 1999-2013 Ladislav Zezula), and shipping it is what makes the
+# one-click texture/icon extraction work without a toolchain. Its required
+# copyright notice lives in LICENSE under "Third-party notices".

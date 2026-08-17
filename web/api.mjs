@@ -1,0 +1,67 @@
+// Обращения к локальному серверу студии.
+
+async function request(method, path, body) {
+    const response = await fetch(path, {
+        method,
+        headers: body ? { "content-type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await response.text();
+    let payload;
+    try {
+        payload = text ? JSON.parse(text) : {};
+    } catch {
+        throw new Error(`Сервер вернул неожиданный ответ: ${text.slice(0, 200)}`);
+    }
+    if (!response.ok) throw new Error(payload.error ?? `Ошибка запроса (${response.status})`);
+    return payload;
+}
+
+export const api = {
+    state: () => request("GET", "/api/state"),
+    saveConfig: (patch) => request("POST", "/api/config", patch),
+    catalog: () => request("GET", "/api/catalog"),
+    registries: () => request("GET", "/api/registries"),
+    importEntity: (kind, id) => request("GET", `/api/import/${encodeURIComponent(kind)}/${Number(id)}`),
+    kits: () => request("GET", "/api/kits"),
+    exportModule: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/export`),
+    importModule: (module, payload, overwrite) => request("POST", `/api/modules/${encodeURIComponent(module)}/import`, { payload, overwrite }),
+    copyEntity: (module, kind, id, target, newId) => request("POST", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/copy`, { target, newId }),
+    history: (module, kind, id) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`),
+    historyVersion: (module, kind, id, stamp) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history/${encodeURIComponent(stamp)}`),
+    nextSteps: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/next-steps`),
+    applyKit: (module, kit, prefix) => request("POST", `/api/modules/${encodeURIComponent(module)}/kits/${kit}`, { prefix }),
+    searchSpells: (query, limit = 40) => request("GET", `/api/search/spells?q=${encodeURIComponent(query)}&limit=${limit}`),
+    uiStatus: () => request("GET", "/api/ui/status"),
+    frameXmlStatus: () => request("GET", "/api/framexml/status"),
+    frameXmlExtract: (clientPath = "") => request("POST", "/api/framexml/extract", { clientPath }),
+    frameXmlTemplates: (query = "", type = "", limit = 100) => request("GET", `/api/framexml/templates?q=${encodeURIComponent(query)}&type=${encodeURIComponent(type)}&limit=${limit}`),
+    frameXmlTemplate: (name) => request("GET", `/api/framexml/template/${encodeURIComponent(name)}`),
+    frameXmlEvents: () => request("GET", "/api/framexml/events"),
+    frameXmlFrames: () => request("GET", "/api/framexml/frames"),
+    frameXmlTree: (name) => request("GET", `/api/framexml/tree/${encodeURIComponent(name)}`),
+    frameXmlTrees: (names) => request("GET", `/api/framexml/trees?names=${encodeURIComponent((Array.isArray(names) ? names : [names]).join(","))}`),
+    frameXmlStrings: (keys) => request("GET", `/api/framexml/strings?keys=${encodeURIComponent((Array.isArray(keys) ? keys : [keys]).join(","))}`),
+    uiExtract: (clientPath = "") => request("POST", "/api/ui/extract", { clientPath }),
+    uiTextures: (query = "", folder = "", limit = 200) => request("GET", `/api/ui/textures?q=${encodeURIComponent(query)}&folder=${encodeURIComponent(folder)}&limit=${limit}`),
+    buildAddon: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/addon/build`),
+    validateAddon: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/addon/validate`),
+    spellInfo: (id) => request("GET", `/api/spell-info/${Number(id) || 0}`),
+    searchIcons: (query, limit = 150) => request("GET", `/api/search/icons?q=${encodeURIComponent(query)}&limit=${limit}`),
+    searchItems: (query, limit = 40) => request("GET", `/api/search/items?q=${encodeURIComponent(query)}&limit=${limit}`),
+    searchCreatures: (query, limit = 40) => request("GET", `/api/search/creatures?q=${encodeURIComponent(query)}&limit=${limit}`),
+    searchQuests: (query, limit = 40) => request("GET", `/api/search/quests?q=${encodeURIComponent(query)}&limit=${limit}`),
+    searchAreas: (query, limit = 40) => request("GET", `/api/search/areas?q=${encodeURIComponent(query)}&limit=${limit}`),
+    searchGameObjects: (query, limit = 40) => request("GET", `/api/search/gameobjects?q=${encodeURIComponent(query)}&limit=${limit}`),
+    modules: () => request("GET", "/api/modules"),
+    createModule: (name, description) => request("POST", "/api/modules", { name, description }),
+    adoptModule: (name) => request("POST", `/api/modules/${encodeURIComponent(name)}/adopt`),
+    entities: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities`),
+    saveEntity: (module, entity) => request("PUT", `/api/modules/${encodeURIComponent(module)}/entities`, { entity }),
+    deleteEntity: (module, kind, id) =>
+        request("DELETE", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
+    preview: (module, entity) => request("POST", `/api/modules/${encodeURIComponent(module)}/preview`, { entity }),
+    generate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/generate`),
+    validate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/validate`),
+    generated: (module, file) => request("GET", `/api/modules/${encodeURIComponent(module)}/generated?file=${encodeURIComponent(file)}`),
+};

@@ -1,0 +1,610 @@
+// Диалоги выбора: иконка, существующее заклинание, эффект или аура.
+
+import { api } from "./api.mjs";
+import { t } from "/shared/i18n.mjs";
+import { helpFor } from "/shared/effect-help.mjs";
+import { debounce, h, modal, mount, plain } from "./ui.mjs";
+
+// ── Бейдж ссылки: «#133 · Огненный шар ✓» или «#999 · не найдено ⚠» ────────
+
+const lookupCache = new Map();
+const pending = new Map();
+
+/** Один запрос на пару kind:id; результат кэшируется на всё время сессии. */
+function resolveReference(kind, id) {
+    const key = `${kind}:${id}`;
+    if (lookupCache.has(key)) return Promise.resolve(lookupCache.get(key));
+    if (pending.has(key)) return pending.get(key);
+    const promise = fetch(`/api/lookup?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`)
+        .then((response) => response.json())
+        .then((result) => {
+            if (result.found !== null) lookupCache.set(key, result);
+            pending.delete(key);
+            return result;
+        })
+        .catch(() => {
+            pending.delete(key);
+            return { found: null, name: "", note: "" };
+        });
+    pending.set(key, promise);
+    return promise;
+}
+
+/**
+ * Подпись для номера записи. Сразу показывает «#id», потом дописывает имя из
+ * игры или предупреждение, что такой записи нет.
+ * @param {string} kind spell|item|creature|gameobject|title|faction|achievement|skill
+ */
+export function refBadge(kind, id, { empty = "не выбрано" } = {}) {
+    if (id && typeof id === "object" && id.local) {
+        const own = (localEntities[id.local] ?? []).find((entity) => entity.id === id.id);
+        const node = h("span", { class: `ref-badge ${own ? "ok" : "bad"}`, title: own ? "Запись этого модуля" : "Записи с таким идентификатором в модуле уже нет" }, `★ ${own?.name?.ru || id.id}`);
+        return node;
+    }
+    const number = Number(id) || 0;
+    if (!number) return h("span", { class: "muted" }, empty);
+    const node = h("span", { class: "ref-badge" }, `#${number}`);
+    if (!kind) return node;
+    if (kind === "spell") {
+        // Заклинание можно посмотреть целиком — карточка как в Spell Editor.
+        node.classList.add("clickable");
+        node.title = t("Показать карточку заклинания");
+        node.addEventListener("click", (event) => {
+            event.stopPropagation();
+            showSpellCard(number);
+        });
+    }
+    resolveReference(kind, number).then((result) => {
+        if (result.found === true) {
+            node.textContent = `${result.name} (#${number})`;
+            node.classList.add("ok");
+        } else if (result.found === false) {
+            node.textContent = t(`#{1} — не найдено`, { 1: number });
+            node.classList.add("bad");
+            node.title = t("Записи с таким номером нет в игре: в игре это поле будет пустым.");
+        } else if (result.note) {
+            node.title = result.note;
+        }
+    });
+    return node;
+}
+
+// ── Записи текущего модуля («мои») — их подставляют пикеры первыми ─────────
+let localEntities = {};
+/** Обновляется приложением при загрузке/сохранении модуля. */
+export function setLocalEntities(byKind) {
+    localEntities = byKind ?? {};
+}
+function localOptions(kind) {
+    return (localEntities[kind] ?? []).filter((entity) => !entity.broken && entity.id).map((entity) => ({
+        id: { local: kind, id: entity.id },
+        name: entity.name?.ru || entity.id,
+        local: true,
+    }));
+}
+function localRows(kind, close, query = "") {
+    const needle = query.trim().toLowerCase();
+    const mine = localOptions(kind).filter((entry) => !needle || entry.name.toLowerCase().includes(needle) || entry.id.id.includes(needle));
+    if (mine.length === 0) return [];
+    return [
+        h("div", { class: "section-title" }, "Мои записи (этот модуль)"),
+        ...mine.map((entry) =>
+            h(
+                "div",
+                { class: "result-row", onClick: () => close(entry) },
+                h("div", { class: "icon-tile" }, "★"),
+                // Имя записи ввёл пользователь — показываем как есть, без перевода.
+                h("div", { class: "grow" }, plain("div", {}, entry.name), h("div", { class: "small muted" }, "номер появится при сборке")),
+                h("div", { class: "id" }, entry.id.id),
+            ),
+        ),
+        h("div", { class: "section-title" }, "Из игры"),
+    ];
+}
+
+let iconsAvailable = false;
+export function setIconsAvailable(value) {
+    iconsAvailable = value;
+}
+
+export function iconUrl(iconId) {
+    return iconsAvailable && iconId ? `/icons/${iconId}.png` : "";
+}
+
+/** Короткое имя иконки из полного пути DBC. */
+export function iconShortName(path) {
+    if (!path) return "";
+    const cut = path.lastIndexOf("\\");
+    return cut >= 0 ? path.slice(cut + 1) : path;
+}
+
+/** Сколько плиток иконок рисуем за раз; остальные подгружаются при прокрутке. */
+const ICON_CHUNK = 240;
+
+/** Плитка иконки: картинка с запасным текстом (имя), если PNG нет или не грузится. */
+function iconTile(icon, current, onPick) {
+    // Своя иконка модуля часто указывает на тот же BLP, что и штатная: тогда сервер отдаёт pngId штатной
+    const url = icon.png === false && !icon.pngId ? "" : iconUrl(icon.pngId ?? icon.id);
+    const label = h("span", { class: "icon-tile-name" }, icon.name.slice(0, 16));
+    const button = h("button", {
+        class: `${icon.name.toLowerCase() === String(current ?? "").toLowerCase() ? "active" : ""} ${url ? "" : "no-png"}`,
+        title: `${icon.name} (id ${icon.id})` + (url ? "" : " — " + t("нет PNG")),
+        onClick: () => onPick(icon.name),
+    });
+    if (url) {
+        const image = h("img", { src: url, alt: icon.name, loading: "lazy", draggable: "false" });
+        image.addEventListener("error", () => { image.remove(); button.classList.add("no-png"); button.append(label); }, { once: true });
+        button.append(image);
+    } else {
+        button.append(label);
+    }
+    return button;
+}
+
+/** Выбор иконки. Возвращает короткое имя (то, что ждёт Icon.setPath). */
+export function pickIcon(current) {
+    return modal({
+        title: "Выбор иконки",
+        width: "860px",
+        body: (close) => {
+            const grid = h("div", { class: "icon-grid" }, h("div", { class: "muted" }, "Загрузка…"));
+            const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+            const search = h("input", {
+                type: "text",
+                placeholder: "Поиск по названию, например: fire, heal, sword",
+                value: "",
+            });
+            let items = [];
+            let shown = 0;
+            let observer = null;
+            const sentinel = h("div", { class: "icon-grid-sentinel", style: { gridColumn: "1 / -1", height: "1px" } });
+
+            /** Дорисовать следующую порцию плиток. */
+            const more = () => {
+                if (shown >= items.length) { sentinel.remove(); return; }
+                const slice = items.slice(shown, shown + ICON_CHUNK);
+                shown += slice.length;
+                sentinel.remove();
+                grid.append(...slice.map((icon) => iconTile(icon, current, close)));
+                mount(counter, t("Показано {1} из {2}", { 1: shown, 2: items.length }), shown < items.length ? " — " + t("листайте вниз, чтобы увидеть остальные") : "");
+                if (shown < items.length) {
+                    grid.append(sentinel);
+                    observer?.observe(sentinel);
+                }
+            };
+
+            const load = async (query) => {
+                try {
+                    const result = await api.searchIcons(query, 100000);
+                    items = result.items;
+                    shown = 0;
+                    observer?.disconnect();
+                    mount(grid, items.length === 0 ? h("div", { class: "muted", style: { gridColumn: "1 / -1" } }, "Ничего не найдено") : null);
+                    // Подгружаем порции по мере прокрутки списка (сам список прокручивается внутри модального окна)
+                    observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) more(); }, { root: grid.closest(".modal > .body") ?? null, rootMargin: "400px" });
+                    more();
+                    // Текущая иконка — в начало, чтобы её было видно сразу
+                    const active = grid.querySelector("button.active");
+                    if (active) active.scrollIntoView({ block: "nearest" });
+                } catch (error) {
+                    mount(grid, h("div", { class: "banner bad" }, error.message));
+                }
+            };
+
+            search.addEventListener("input", debounce(() => load(search.value), 200));
+            load(current ? String(current).replace(/^.*\\/, "") : "");
+            setTimeout(() => search.focus(), 30);
+
+            return h(
+                "div",
+                {},
+                h("div", { class: "field" }, search),
+                !iconsAvailable
+                    ? h(
+                          "div",
+                          { class: "banner warn small" },
+                          "Картинки иконок не подключены — показаны только названия. Чтобы видеть изображения, " +
+                              "укажите в настройках папку с распакованными PNG (имя файла — номер иконки) или распакуйте иконки клиента там же.",
+                      )
+                    : null,
+                counter,
+                grid,
+                h("div", { class: "hint" }, "Плитка с текстом вместо картинки — у этой иконки нет PNG (свои иконки модулей или ещё не распакованные): в игре она всё равно будет."),
+            );
+        },
+    });
+}
+
+/** Выбор существующего заклинания игры. Возвращает объект спелла. */
+export function pickSpell(current, { title = "Выбор заклинания" } = {}) {
+    return modal({
+        title,
+        body: (close) => {
+            const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
+            const search = h("input", {
+                type: "text",
+                placeholder: "Название или номер заклинания, например: Огненный шар или 133",
+            });
+
+            const load = async (query) => {
+                try {
+                    const { items } = await api.searchSpells(query, 60);
+                    mount(
+                        list,
+                        ...localRows("spell", close, query),
+                        items.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null,
+                        ...items.map((spell) =>
+                            h(
+                                "div",
+                                { class: "result-row", onClick: () => close(spell) },
+                                h("div", {
+                                    class: "icon-tile",
+                                    style: iconUrl(spell.iconId) ? { backgroundImage: `url(${iconUrl(spell.iconId)})` } : undefined,
+                                }),
+                                h(
+                                    "div",
+                                    { class: "grow" },
+                                    // Название и ранг — текст из DBC: переводить его нельзя.
+                                    plain("div", {}, spell.name),
+                                    spell.rank ? plain("div", { class: "small muted" }, spell.rank) : null,
+                                ),
+                                h(
+                                    "button",
+                                    {
+                                        class: "btn small ghost",
+                                        title: "Что делает это заклинание: описание с числами, эффекты, цели, длительность",
+                                        onClick: (event) => {
+                                            event.stopPropagation();
+                                            showSpellCard(spell.id);
+                                        },
+                                    },
+                                    "ⓘ",
+                                ),
+                                h("div", { class: "id" }, `#${spell.id}`),
+                            ),
+                        ),
+                    );
+                } catch (error) {
+                    mount(list, h("div", { class: "banner bad" }, error.message));
+                }
+            };
+
+            search.addEventListener("input", debounce(() => load(search.value), 250));
+            load(current ? String(current) : "");
+            setTimeout(() => search.focus(), 30);
+
+            return h(
+                "div",
+                {},
+                h("div", { class: "field" }, search),
+                h("div", { class: "hint" }, "Список берётся из DBC выбранного датасета — в нём уже видны и ваши собственные заклинания."),
+                list,
+            );
+        },
+    });
+}
+
+const SQL_SOURCES = {
+    area: { title: "Выбор зоны", search: (query) => api.searchAreas(query, 60), empty: "Зоны не найдены" },
+    quest: { title: "Выбор задания", search: (query) => api.searchQuests(query, 60), empty: "Задания не найдены" },
+    item: { title: "Выбор предмета", search: (query) => api.searchItems(query, 60), empty: "Предметы не найдены" },
+    creature: { title: "Выбор существа", search: (query) => api.searchCreatures(query, 60), empty: "Существа не найдены" },
+    gameobject: { title: "Выбор игрового объекта", search: (query) => api.searchGameObjects(query, 60), empty: "Объекты не найдены" },
+};
+
+/**
+ * Выбор записи из игровой базы (предмет, существо, объект).
+ * База может быть не запущена — тогда предлагаем ввести номер вручную.
+ */
+export function pickDatabaseEntry(kind, current) {
+    const source = SQL_SOURCES[kind];
+    return modal({
+        title: source.title,
+        body: (close) => {
+            const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
+            const search = h("input", { type: "text", placeholder: "Название или номер" });
+            const manual = h("input", { type: "number", placeholder: "Ввести номер вручную", min: 0 });
+
+            const load = async (query) => {
+                try {
+                    const { items, note } = await source.search(query);
+                    mount(
+                        list,
+                        note ? h("div", { class: "banner warn small", title: "Живая база знает больше: в ней виден контент ваших модулей." }, note) : null,
+                        ...localRows(kind, close, query),
+                        items.length === 0 ? h("div", { class: "muted" }, source.empty) : null,
+                        ...items.map((entry) =>
+                            h(
+                                "div",
+                                { class: "result-row", onClick: () => close(entry) },
+                                h(
+                                    "div",
+                                    { class: "grow" },
+                                    // Имена из игровой базы показываем как есть, без перевода.
+                                    plain("div", {}, entry.name || `#${entry.id}`),
+                                    entry.subname || entry.itemLevel
+                                        ? plain("div", { class: "small muted" }, entry.subname || `уровень предмета ${entry.itemLevel}`)
+                                        : null,
+                                ),
+                                h("div", { class: "id" }, `#${entry.id}`),
+                            ),
+                        ),
+                    );
+                } catch (error) {
+                    mount(list, ...localRows(kind, close, query), h("div", { class: "banner warn small" }, error.message));
+                }
+            };
+
+            search.addEventListener("input", debounce(() => load(search.value), 300));
+            load(current ? String(current) : "");
+            setTimeout(() => search.focus(), 30);
+
+            return h(
+                "div",
+                {},
+                h("div", { class: "field" }, search),
+                list,
+                h(
+                    "div",
+                    { class: "field", style: { marginTop: "12px" } },
+                    h("label", { class: "title" }, "Или укажите номер напрямую"),
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: "8px" } },
+                        manual,
+                        h(
+                            "button",
+                            {
+                                class: "btn",
+                                onClick: () => {
+                                    const value = Number(manual.value);
+                                    if (value > 0) close({ id: value, name: "" });
+                                },
+                            },
+                            "Взять номер",
+                        ),
+                    ),
+                ),
+            );
+        },
+    });
+}
+
+/**
+ * Выбор эффекта или ауры из справочника.
+ * @param {object[]} entries элементы каталога (catalog.auras / catalog.effects)
+ */
+export function pickCatalogEntry(entries, categories, current, title, helpKind) {
+    return modal({
+        title,
+        body: (close) => {
+            const list = h("div", { class: "result-list" });
+            const search = h("input", { type: "text", placeholder: "Поиск: «урон», «скорость», MOD_STAT…" });
+            let category = "";
+
+            const render = () => {
+                const query = search.value.trim().toLowerCase();
+                const filtered = entries.filter((entry) => {
+                    if (category && entry.category !== category) return false;
+                    if (!query) return true;
+                    const help = helpKind ? helpFor(helpKind, entry.name) : undefined;
+                    return (
+                        entry.label.toLowerCase().includes(query) ||
+                        entry.name.toLowerCase().includes(query) ||
+                        (help?.text ?? "").toLowerCase().includes(query)
+                    );
+                });
+                mount(
+                    list,
+                    filtered.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null,
+                    ...filtered.slice(0, 400).map((entry) => {
+                        const help = helpKind ? helpFor(helpKind, entry.name) : undefined;
+                        return h(
+                            "div",
+                            { class: "result-row", onClick: () => close(entry.name) },
+                            h(
+                                "div",
+                                { class: "grow" },
+                                h("div", {}, entry.label, entry.name === current ? " ✓" : ""),
+                                // Пояснение в списке важнее технического имени:
+                                // человек выбирает по смыслу, а не по константе.
+                                help?.text
+                                    ? h("div", { class: "small muted" }, help.text)
+                                    : h("div", { class: "small muted" }, entry.name),
+                            ),
+                            h("div", { class: "id" }, categories[entry.category] ?? ""),
+                        );
+                    }),
+                );
+            };
+
+            const categoryChips = h(
+                "div",
+                { class: "chip-row", style: { marginBottom: "10px" } },
+                h(
+                    "button",
+                    {
+                        class: "chip active",
+                        onClick: (event) => {
+                            category = "";
+                            for (const chip of categoryChips.children) chip.classList.remove("active");
+                            event.currentTarget.classList.add("active");
+                            render();
+                        },
+                    },
+                    "Все",
+                ),
+                ...Object.entries(categories).map(([key, label]) =>
+                    h(
+                        "button",
+                        {
+                            class: "chip",
+                            onClick: (event) => {
+                                category = key;
+                                for (const chip of categoryChips.children) chip.classList.remove("active");
+                                event.currentTarget.classList.add("active");
+                                render();
+                            },
+                        },
+                        label,
+                    ),
+                ),
+            );
+
+            search.addEventListener("input", debounce(render, 150));
+            render();
+            setTimeout(() => search.focus(), 30);
+
+            return h("div", {}, h("div", { class: "field" }, search), categoryChips, list);
+        },
+    });
+}
+
+// ── Карточка заклинания «как в Spell Editor» ────────────────────────────────
+
+const ms = (value) => (value >= 60000 ? `${Math.round((value / 60000) * 100) / 100} мин` : `${Math.round((value / 1000) * 100) / 100} сек`);
+
+function kv(label, value) {
+    if (value === undefined || value === null || value === "" || value === 0) return null;
+    return h("div", { class: "kv" }, h("span", { class: "muted" }, `${label}: `), h("span", {}, String(value)));
+}
+
+/** Модальная карточка: всё о заклинании из DBC, описание с раскрытыми макросами. */
+export function showSpellCard(id) {
+    return modal({
+        title: `Заклинание #${id}`,
+        width: "720px",
+        body: () => {
+            const box = h("div", { class: "spell-card" }, h("div", { class: "muted" }, "Загрузка…"));
+            api.spellInfo(id)
+                .then((info) => {
+                    let showRaw = false;
+                    const descriptionNode = h("div", { class: "spell-desc" });
+                    const renderDescription = () => {
+                        const text = showRaw ? info.description : info.descriptionResolved;
+                        mount(
+                            descriptionNode,
+                            // Описание из DBC — чужой текст: переводу не подлежит.
+                            text ? plain("div", { style: { whiteSpace: "pre-wrap" } }, text) : h("div", { class: "muted small" }, "Описания нет"),
+                            info.description && info.description !== info.descriptionResolved
+                                ? h(
+                                      "button",
+                                      {
+                                          class: "btn small ghost",
+                                          style: { marginTop: "6px" },
+                                          onClick: () => {
+                                              showRaw = !showRaw;
+                                              renderDescription();
+                                          },
+                                      },
+                                      showRaw ? "Показать с числами" : "Показать с макросами ($s1, $d…)",
+                                  )
+                                : null,
+                        );
+                    };
+                    renderDescription();
+
+                    const stats = [
+                        kv("Школа", info.schools.map((school) => school.label).join(", ")),
+                        kv("Применение", info.castText),
+                        kv("Перезарядка", info.cooldownMs ? ms(info.cooldownMs) : ""),
+                        kv("Перезарядка категории", info.categoryCooldownMs ? ms(info.categoryCooldownMs) : ""),
+                        kv("Стоимость", info.power.cost ? `${info.power.cost} (${info.power.label})` : info.power.costPercent ? `${info.power.costPercent}% (${info.power.label})` : ""),
+                        kv("Дальность", info.range && info.range.max ? `${info.range.min ? `${info.range.min}–` : ""}${info.range.max} м${info.range.name ? ` (${info.range.name})` : ""}` : ""),
+                        kv("Длительность", info.durationText),
+                        kv("Уровень", info.levels.spell ? `${info.levels.spell}${info.levels.max ? ` (макс. ${info.levels.max})` : ""}` : ""),
+                        kv("Стаков", info.stacks),
+                        kv("Шанс срабатывания", info.procChance && info.procChance !== 101 ? `${info.procChance}%` : ""),
+                        kv("Зарядов", info.procCharges),
+                        kv("Макс. целей", info.maxTargets),
+                        kv("Рассеивание", info.dispel && info.dispel.key !== "DISPEL_NONE" ? info.dispel.label : ""),
+                        kv("Механика", info.mechanic?.label),
+                        kv("Навык", info.skill?.name),
+                        kv("Реагенты", info.reagents.length ? info.reagents.map((reagent) => `#${reagent.item} ×${reagent.count}`).join(", ") : ""),
+                    ].filter(Boolean);
+
+                    const effects = info.effects.map((effect) =>
+                        h(
+                            "div",
+                            { class: "spell-effect" },
+                            h(
+                                "div",
+                                {},
+                                h("b", {}, `Эффект ${effect.index}: ${effect.typeLabel}`),
+                                effect.aura ? h("span", {}, ` → ${effect.auraLabel}`) : null,
+                                h("span", { class: "muted small" }, ` (${effect.aura || effect.type})`),
+                            ),
+                            effect.help ? h("div", { class: "small muted" }, effect.help) : null,
+                            h(
+                                "div",
+                                { class: "small" },
+                                [
+                                    effect.valueText && effect.valueText !== "0" ? `значение ${effect.valueText}` : "",
+                                    effect.perLevel ? `+${effect.perLevel} за уровень` : "",
+                                    effect.periodMs ? `каждые ${ms(effect.periodMs)}` : "",
+                                    effect.radius ? `радиус ${effect.radius} м` : "",
+                                    effect.chainTargets ? `цепочка: ${effect.chainTargets}` : "",
+                                    effect.targetA ? `цель: ${effect.targetA.label}${effect.targetB ? ` + ${effect.targetB.label}` : ""}` : "",
+                                    effect.mechanic ? `механика: ${effect.mechanic.label}` : "",
+                                    effect.miscValueA ? `MiscValueA ${effect.miscValueA}` : "",
+                                    effect.miscValueB ? `MiscValueB ${effect.miscValueB}` : "",
+                                    effect.itemType ? `предмет #${effect.itemType}` : "",
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · "),
+                            ),
+                            effect.triggerSpell
+                                ? h(
+                                      "div",
+                                      { class: "small" },
+                                      "запускает: ",
+                                      h(
+                                          "a",
+                                          {
+                                              href: "#",
+                                              onClick: (event) => {
+                                                  event.preventDefault();
+                                                  showSpellCard(effect.triggerSpell.id);
+                                              },
+                                          },
+                                          `${effect.triggerSpell.name || "заклинание"} (#${effect.triggerSpell.id})`,
+                                      ),
+                                  )
+                                : null,
+                        ),
+                    );
+
+                    mount(
+                        box,
+                        h(
+                            "div",
+                            { class: "spell-head" },
+                            h("div", { class: "icon-tile big", style: iconUrl(info.iconId) ? { backgroundImage: `url(${iconUrl(info.iconId)})` } : undefined }),
+                            h(
+                                "div",
+                                { class: "grow" },
+                                h("div", { class: "spell-name" }, info.name ? plain("span", {}, info.name) : "(без названия)", info.rank ? plain("span", { class: "muted" }, ` — ${info.rank}`) : null),
+                                h("div", { class: "small muted" }, [info.nameEn && info.nameEn !== info.name ? info.nameEn : "", `#${info.id}`, info.icon ? `иконка ${info.icon}` : ""].filter(Boolean).join(" · ")),
+                            ),
+                        ),
+                        h("div", { class: "section-title" }, "Описание"),
+                        descriptionNode,
+                        info.auraDescriptionResolved ? h("div", { class: "small muted", style: { marginTop: "6px" } }, "Подсказка ауры: ", info.auraDescriptionResolved) : null,
+                        h("div", { class: "section-title" }, "Свойства"),
+                        h("div", { class: "kv-grid" }, ...stats),
+                        h("div", { class: "section-title" }, `Эффекты (${effects.length})`),
+                        effects.length ? h("div", {}, ...effects) : h("div", { class: "muted small" }, "Эффектов нет"),
+                        info.attributes.length
+                            ? [
+                                  h("div", { class: "section-title" }, `Атрибуты (${info.attributes.length})`),
+                                  h("div", { class: "chip-row" }, ...info.attributes.map((attribute) => h("span", { class: "chip", title: attribute.name }, attribute.label))),
+                              ]
+                            : null,
+                    );
+                })
+                .catch((error) => mount(box, h("div", { class: "banner bad" }, error.message)));
+            return box;
+        },
+        footer: (close) => [h("button", { class: "btn", onClick: () => close(undefined) }, "Закрыть")],
+    });
+}
