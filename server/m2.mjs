@@ -1,0 +1,207 @@
+// Разбор моделей клиента (.m2 + .skin) в геометрию для предпросмотра.
+//
+// Структуры взяты из WMVx (src/core/modeling/M2Definitions.h): вершина WotLK —
+// позиция, веса и индексы костей, нормаль, UV и два float (48 байт), а вид
+// (.skin, версия 264) — это id[4] и пять массивов: indices, triangles,
+// properties, submeshes, textureUnits, дальше boneCountMax.
+//
+// Кости и анимацию не трогаем: для предпросмотра достаточно позы привязки —
+// именно её и хранят вершины. Зато честно раскладываем модель по подсеткам и
+// подбираем каждой свою текстуру, иначе существо вышло бы одноцветным.
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { STUDIO_ROOT } from "./config.mjs";
+import { detectClientPath } from "./icons.mjs";
+import { hasContent, safePath } from "./textures.mjs";
+
+const TEMP_ROOT = join(STUDIO_ROOT, "cache", "m2.tmp");
+
+/** Смещения полей заголовка M2 (версия 264, WotLK). */
+const HEADER = {
+    vertices: 60, // размер и смещение массива вершин
+    skinProfiles: 68,
+    textures: 80,
+    textureCombos: 128, // таблица подстановки текстур (uint16)
+};
+const VERTEX_SIZE = 48;
+/** Запись подсетки в .skin: id, level, начало и число вершин, начало и число индексов. */
+const SUBMESH_SIZE = 48;
+/** Запись блока отрисовки (M2Batch) в .skin версии 264. */
+const BATCH_SIZE = 24;
+
+function flatName(path) {
+    return String(path)
+        .replace(/\//g, "\\")
+        .replace(/\.(m2|mdx|skin|blp|wmo)$/i, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9_\\-]/g, "-")
+        .split("\\")
+        .join("__");
+}
+
+/** Достаёт файлы клиента во временную папку; ключ — плоское имя. */
+export function extractFiles(paths) {
+    const client = detectClientPath();
+    const extractor = join(STUDIO_ROOT, "tools", "mpqextractor.exe");
+    if (!client || !existsSync(extractor) || paths.length === 0) return null;
+    rmSync(TEMP_ROOT, { recursive: true, force: true });
+    mkdirSync(TEMP_ROOT, { recursive: true });
+    const list = join(TEMP_ROOT, "list.txt");
+    writeFileSync(list, paths.map((path) => `${flatName(path)}${path.slice(path.lastIndexOf("."))}\t${path}`).join("\n"), "utf8");
+    spawnSync(extractor, [client, TEMP_ROOT, list], { windowsHide: true, encoding: "utf8" });
+    const found = new Map();
+    for (const path of paths) {
+        const file = join(TEMP_ROOT, `${flatName(path)}${path.slice(path.lastIndexOf("."))}`);
+        if (hasContent(file)) found.set(path, readFileSync(file));
+    }
+    rmSync(TEMP_ROOT, { recursive: true, force: true });
+    return found;
+}
+
+function readArray(data, at) {
+    return { size: data.readUInt32LE(at), offset: data.readUInt32LE(at + 4) };
+}
+
+/** Путь к модели в том виде, в каком он лежит в архивах: .mdx из DBC — это .m2. */
+function modelPathOf(value) {
+    const model = String(value ?? "").replace(/\//g, "\\").replace(/\.(mdx|m2)$/i, ".m2");
+    return model && safePath(model) ? model : "";
+}
+
+/**
+ * Геометрия модели для предпросмотра.
+ * @param {string} modelPath путь в клиенте (.mdx из DBC тоже подойдёт)
+ * @returns {{positions: number[], normals: number[], uvs: number[], parts: Array, textures: string[], bounds: object}|null}
+ */
+export function modelMesh(modelPath) {
+    return modelMeshAny([modelPath]);
+}
+
+/**
+ * То же, но из нескольких путей-кандидатов: берём первый, который нашёлся.
+ * Это нужно предметам — клиент раскладывает их модели по папкам (оружие, шлемы,
+ * щиты), а в DBC записано одно голое имя файла. Распаковка идёт одним заходом.
+ * @param {string[]} candidates
+ */
+export function modelMeshAny(candidates) {
+    const models = (Array.isArray(candidates) ? candidates : [candidates]).map(modelPathOf).filter(Boolean);
+    if (models.length === 0) return null;
+    // Вид модели лежит отдельным файлом: <модель без .m2>00.skin
+    const skinOf = (model) => `${model.slice(0, -3)}00.skin`;
+    const files = extractFiles(models.flatMap((model) => [model, skinOf(model)]));
+    for (const model of models) {
+        const mesh = meshOf(model, files?.get(model), files?.get(skinOf(model)));
+        if (mesh) return mesh;
+    }
+    return null;
+}
+
+/** Разбор уже распакованных файлов модели и её вида. */
+function meshOf(model, data, skin) {
+    if (!data || data.length < 200 || data.toString("latin1", 0, 4) !== "MD20") return null;
+
+    const vertices = readArray(data, HEADER.vertices);
+    if (!vertices.size || vertices.offset + vertices.size * VERTEX_SIZE > data.length) return null;
+
+    const positions = new Array(vertices.size * 3);
+    const normals = new Array(vertices.size * 3);
+    const uvs = new Array(vertices.size * 2);
+    const bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+    for (let index = 0; index < vertices.size; index++) {
+        const at = vertices.offset + index * VERTEX_SIZE;
+        // Клиент держит Z вверх, а вебгл — Y: меняем оси сразу здесь.
+        const x = data.readFloatLE(at);
+        const y = data.readFloatLE(at + 4);
+        const z = data.readFloatLE(at + 8);
+        positions[index * 3] = x;
+        positions[index * 3 + 1] = z;
+        positions[index * 3 + 2] = -y;
+        normals[index * 3] = data.readFloatLE(at + 20);
+        normals[index * 3 + 1] = data.readFloatLE(at + 28);
+        normals[index * 3 + 2] = -data.readFloatLE(at + 24);
+        uvs[index * 2] = data.readFloatLE(at + 32);
+        uvs[index * 2 + 1] = data.readFloatLE(at + 36);
+        bounds.min[0] = Math.min(bounds.min[0], x);
+        bounds.min[1] = Math.min(bounds.min[1], z);
+        bounds.min[2] = Math.min(bounds.min[2], -y);
+        bounds.max[0] = Math.max(bounds.max[0], x);
+        bounds.max[1] = Math.max(bounds.max[1], z);
+        bounds.max[2] = Math.max(bounds.max[2], -y);
+    }
+
+    // Имена текстур модели: тип 0 — файл прописан внутри модели.
+    const textureArray = readArray(data, HEADER.textures);
+    const textures = [];
+    for (let index = 0; index < textureArray.size; index++) {
+        const at = textureArray.offset + index * 16;
+        if (at + 16 > data.length) break;
+        const name = readArray(data, at + 8);
+        const value = name.size && name.offset + name.size <= data.length ? data.toString("latin1", name.offset, name.offset + name.size).replace(/\0+$/, "") : "";
+        textures.push(value);
+    }
+    const combos = readArray(data, HEADER.textureCombos);
+
+    const parts = [];
+    const indices = [];
+    if (skin && skin.length > 48 && skin.toString("latin1", 0, 4) === "SKIN") {
+        const skinIndices = readArray(skin, 4);
+        const skinTriangles = readArray(skin, 12);
+        const submeshes = readArray(skin, 28);
+        const batches = readArray(skin, 36);
+
+        // Треугольники ссылаются на массив indices, а тот — уже на вершины модели.
+        const lookup = (position) => skin.readUInt16LE(skinIndices.offset + position * 2);
+        for (let index = 0; index < skinTriangles.size; index++) {
+            indices.push(lookup(skin.readUInt16LE(skinTriangles.offset + index * 2)));
+        }
+
+        // Какая текстура у какой подсетки — из блоков отрисовки.
+        const textureBySubmesh = new Map();
+        for (let index = 0; index < batches.size; index++) {
+            const at = batches.offset + index * BATCH_SIZE;
+            if (at + BATCH_SIZE > skin.length) break;
+            const submesh = skin.readUInt16LE(at + 6);
+            const comboIndex = skin.readUInt16LE(at + 16);
+            const textureIndex = combos.size && combos.offset + comboIndex * 2 + 2 <= data.length ? data.readUInt16LE(combos.offset + comboIndex * 2) : 0;
+            if (!textureBySubmesh.has(submesh)) textureBySubmesh.set(submesh, textureIndex);
+        }
+
+        for (let index = 0; index < submeshes.size; index++) {
+            const at = submeshes.offset + index * SUBMESH_SIZE;
+            if (at + SUBMESH_SIZE > skin.length) break;
+            const level = skin.readUInt16LE(at + 2);
+            const indexStart = skin.readUInt16LE(at + 8) + level * 0x10000;
+            const indexCount = skin.readUInt16LE(at + 10);
+            if (!indexCount) continue;
+            parts.push({
+                start: indexStart,
+                count: indexCount,
+                texture: textureBySubmesh.get(index) ?? 0,
+            });
+        }
+    }
+
+    // Вида нет — рисуем всё подряд, чтобы хоть силуэт был виден.
+    if (parts.length === 0) {
+        for (let index = 0; index < vertices.size; index++) indices.push(index);
+        parts.push({ start: 0, count: indices.length, texture: 0 });
+    }
+
+    return { model, positions, normals, uvs, indices, parts, textures, bounds };
+}
+
+/** Есть ли у клиента распакованный инструмент для чтения архивов. */
+export function meshToolsReady() {
+    return existsSync(join(STUDIO_ROOT, "tools", "mpqextractor.exe")) && Boolean(detectClientPath());
+}
+
+/** Служебное: сколько файлов лежит во временной папке (для диагностики). */
+export function tempFiles() {
+    try {
+        return readdirSync(TEMP_ROOT).length;
+    } catch {
+        return 0;
+    }
+}

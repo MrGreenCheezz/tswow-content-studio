@@ -7,23 +7,14 @@
 import { BACKDROP_PRESETS, FONT_OBJECTS, SCREEN, anchorRect, walkWidgets } from "/shared/ui-model.mjs";
 import { h } from "./ui.mjs";
 
-let iconIdByName = new Map();
 let fontsInjected = false;
 
-/** Карта «имя иконки → номер» — иконки лежат в /icons/<id>.png. */
-export function setIconIndex(map) {
-    iconIdByName = map ?? new Map();
-}
-
-/** URL PNG по внутреннему пути WoW (Interface\...). Иконки — из папки иконок. */
+/** URL PNG по внутреннему пути WoW (Interface\...). Иконки — из папки иконок (/icons/<имя>.png). */
 export function textureUrl(path) {
     const clean = String(path ?? "").replace(/\//g, "\\").replace(/\.blp$/i, "");
     if (!clean) return "";
     const iconMatch = clean.match(/^Interface\\Icons\\(.+)$/i);
-    if (iconMatch) {
-        const id = iconIdByName.get(iconMatch[1].toLowerCase());
-        return id ? `/icons/${id}.png` : "";
-    }
+    if (iconMatch) return `/icons/${encodeURIComponent(iconMatch[1].toLowerCase())}.png`;
     return `/ui/${clean.split("\\").map((part) => encodeURIComponent(part)).join("/")}.png`;
 }
 

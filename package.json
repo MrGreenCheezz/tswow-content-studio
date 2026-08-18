@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Визуальный конструктор контента для tswow — создание datascripts без программирования",
   "scripts": {
-    "start": "node server/main.mjs"
+    "start": "node server/main.mjs",
+    "unpack": "node unpack.mjs"
   },
   "engines": {
     "node": ">=18"

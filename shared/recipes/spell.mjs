@@ -1388,6 +1388,11 @@ export const SPELL_RECIPES = [
                 miscValueA: effect.miscValueA,
                 miscValueB: effect.miscValueB,
                 triggerSpell: effect.triggerSpell,
+                // Остальные ячейки SpellEffect из раздела «Дополнительно»
+                auraPeriod: effect.auraPeriod,
+                dieSides: effect.dieSides,
+                perLevel: effect.perLevel,
+                perCombo: effect.perCombo,
                 fields: effect.fields ?? {},
                 fieldsOptional: true,
             }));

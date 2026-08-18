@@ -3,6 +3,8 @@
 import { constantName, quote } from "../../shared/model.mjs";
 import { hasId, idOf, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
+import { talentProblems } from "../../shared/talents.mjs";
+import { classTalentTabs } from "../talenttabs.mjs";
 
 const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
 
@@ -47,11 +49,54 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
         case "talent-tree": {
             const variable = constantName("TALENTS", ir.id);
             writer.banner(label, ir.comment);
-            writer.line(`export const ${variable} = std.Classes.load(${ir.cls}).TalentTrees.addGet(MODULE, ${quote(ir.id)}, ${ir.tabIndex});`);
-            if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-            if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
-            if (ir.icon) writer.line(`${variable}.Icon.setPath(${quote(ir.icon)});`);
+            const placement = ir.placement ?? "extend";
+            // Ветки класса из DBC датасета: нужны и чтобы сослаться на нужную,
+            // и чтобы знать, какие клетки уже заняты штатными талантами.
+            let classTabs = [];
+            try {
+                classTabs = classTalentTabs(ir.cls).tabs;
+            } catch {
+                // Датасета нет — обойдёмся без справки по веткам.
+            }
+            // Своих веток (их создаёт модуль) в справке быть не должно: берём штатные по порядку.
+            const stockTab = classTabs.filter((tab) => tab.orderIndex === ir.tabIndex).sort((left, right) => left.id - right.id)[0];
+            if (placement === "new") {
+                // Своя вкладка: у класса их станет больше трёх — а в окне талантов
+                // клиента ровно три кнопки, и лишняя вкладка ломает его lua-ошибкой.
+                writer.line("// Новая вкладка талантов класса.");
+                writer.line(`export const ${variable} = std.Classes.load(${ir.cls}).TalentTrees.addGet(MODULE, ${quote(ir.id)}, ${ir.tabIndex});`);
+                warnings.push(
+                    `«${label}»: выбрана новая ветка талантов. В окне талантов клиента ровно три кнопки вкладок: если у класса уже три ветки, четвёртая встретит игрока ошибкой «attempt to index local 'tab' (a nil value)» и окно не откроется. Либо выберите «добавить в существующую ветку», либо освободите место, удалив штатную.`,
+                );
+            } else {
+                // Ветку берём по её номеру в DBC, а не поиском по OrderIndex: у класса
+                // может оказаться две ветки с одинаковым порядком (например, если раньше
+                // уже добавляли свою), и поиск взял бы не ту.
+                writer.line("// Существующая ветка талантов класса: клиент показывает ровно три, новую добавлять нельзя.");
+                if (stockTab) {
+                    writer.line(`export const ${variable} = std.TalentTrees.load(${stockTab.id}); // ${stockTab.name || `ветка ${ir.tabIndex}`}`);
+                } else {
+                    writer.line(`export const ${variable} = std.Classes.load(${ir.cls}).TalentTrees.filter((tree) => tree.OrderIndex.get() === ${ir.tabIndex})[0];`);
+                }
+            }
+            if (placement === "replace") {
+                writer.line("// Ветка занимается целиком: штатные таланты убираем, дальше ставим свои");
+                writer.line(`${variable}.Talents.forEach((talent) => talent.delete());`);
+            }
+            if (placement !== "extend" && ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
+            if (placement !== "extend" && ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
+            if (placement !== "extend" && ir.icon) writer.line(`${variable}.Icon.setPath(${quote(ir.icon)});`);
             if (ir.talents.length === 0) warnings.push(`«${label}»: в дереве нет талантов.`);
+            // Клиент не проверяет раскладку: неверная связь, занятая клетка или
+            // ряд вне сетки оборачиваются потоком lua-ошибок при открытии вкладки.
+            // Штатные таланты ветки — такие же занятые клетки, поэтому берём их из DBC.
+            const stock = placement === "extend" ? stockTab?.talents ?? [] : [];
+            for (const problem of talentProblems(ir.talents, stock)) warnings.push(`«${label}»: ${problem}`);
+            if (placement !== "new" && classTabs.length > 3) {
+                warnings.push(
+                    `«${label}»: у класса уже ${classTabs.length} ветки талантов (${classTabs.map((tab) => tab.name || tab.id).join(", ")}), а клиент показывает три. Лишнюю ветку нужно убрать из модуля, который её создал, и пересобрать данные — иначе окно талантов останется сломанным.`,
+                );
+            }
             for (const talent of ir.talents) {
                 writer.blank();
                 writer.line(`// Талант: ряд ${talent.row + 1}, колонка ${talent.column + 1}, рангов ${talent.ranks}`);

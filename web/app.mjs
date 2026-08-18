@@ -9,7 +9,7 @@ import { iconShortName, iconUrl, pickDatabaseEntry, pickSpell, refBadge, setIcon
 import { KINDS, slugify } from "/shared/model.mjs";
 import { KIND_RECIPES, recipeDefaults } from "/shared/recipes/index.mjs";
 import { describeSpell, describeSpellEn } from "/shared/recipes/spell-describe.mjs";
-import { confirmDialog, debounce, h, highlight, modal, mount, plain, toast } from "./ui.mjs";
+import { confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, toast } from "./ui.mjs";
 import { LANGUAGES, getLanguage, setLanguage, t } from "/shared/i18n.mjs";
 
 /**
@@ -62,7 +62,6 @@ const state = {
     busy: false,
     showPreviewOnNarrow: false,
     spellNames: new Map(),
-    iconIdByName: new Map(),
     search: "",
 };
 
@@ -85,18 +84,6 @@ async function boot() {
             state.catalog = await api.catalog();
         } catch (error) {
             toast(`Справочник эффектов недоступен: ${error.message}`, "bad");
-        }
-        try {
-            // Карта «имя иконки → номер» нужна, чтобы показывать картинки в списках.
-            const { items } = await api.searchIcons("", 100000);
-            // Для картинки предпочитаем номер, у которого есть PNG (свои иконки модулей часто дублируют штатные)
-            for (const icon of items) {
-                const key = icon.name.toLowerCase();
-                const pictured = icon.png === false ? icon.pngId ?? icon.id : icon.id;
-                if (!state.iconIdByName.has(key) || icon.png !== false) state.iconIdByName.set(key, pictured);
-            }
-        } catch {
-            /* без иконок студия работает, просто без картинок */
         }
         try {
             state.registries = (await api.registries()).registries ?? [];
@@ -353,51 +340,53 @@ function renderSidebar() {
         if (listNode) mount(listNode, ...entityRows());
     });
 
+    // Разделы — списком с иконками и счётчиком: две дюжины кнопок вперемешку
+    // с действиями раньше читались как свалка.
+    const nav = h(
+        "div",
+        { class: "nav" },
+        ...kinds.map(([kind, meta]) => {
+            const count = (state.entities[kind] ?? []).length;
+            return h(
+                "button",
+                {
+                    class: `nav-item ${kind === state.kind ? "active" : ""}`,
+                    disabled: !RECIPES[kind] && kind !== "generic" && kind !== "addon",
+                    title: kind === "generic" ? "Достижения, звания, фракции, профессии, чары и все остальные реестры tswow" : meta.label,
+                    onClick: () => {
+                        state.kind = kind;
+                        render();
+                    },
+                },
+                h("span", { class: "ico" }, meta.icon),
+                h("span", { class: "grow" }, meta.label),
+                count ? h("span", { class: "count" }, String(count)) : null,
+            );
+        }),
+    );
+
+    // Действия раздела: главное — кнопкой, остальное — в один ряд мелкими.
+    const extras = [
+        ["spell", "item", "creature", "gameobject", "quest"].includes(state.kind)
+            ? h("button", { class: "btn small", title: "Открыть существующую запись игры в форме, поправить и сохранить как свою", onClick: () => importFromGame(state.kind) }, "Из игры…")
+            : null,
+        h("button", { class: "btn small ghost", title: "Готовые наборы контента: несколько записей сразу", onClick: openKits }, "🎁 Набор…"),
+    ].filter(Boolean);
+
     return [
+        nav,
         h(
             "div",
-            { class: "kind-tabs" },
-            ...kinds.map(([kind, meta]) =>
-                h(
-                    "button",
-                    {
-                        class: `btn small ${kind === state.kind ? "active" : ""}`,
-                        disabled: !RECIPES[kind] && kind !== "generic" && kind !== "addon",
-                        title: kind === "generic" ? "Достижения, звания, фракции, профессии, чары и все остальные реестры tswow" : meta.label,
-                        onClick: () => {
-                            state.kind = kind;
-                            render();
-                        },
-                    },
-                    `${meta.icon} ${meta.label}`,
-                ),
-            ),
+            {},
+            h("button", { class: "btn primary", style: { width: "100%" }, onClick: () => startNew(state.kind) }, `+ ${KINDS[state.kind].newLabel}`),
+            extras.length ? h("div", { style: { display: "flex", gap: "6px", marginTop: "6px" } }, ...extras) : null,
         ),
         h(
-            "button",
-            { class: "btn primary", style: { width: "100%", marginBottom: "6px" }, onClick: () => startNew(state.kind) },
-            `+ ${KINDS[state.kind].newLabel}`,
+            "div",
+            { style: { minHeight: "0", display: "flex", flexDirection: "column" } },
+            h("div", { class: "sidebar-search" }, searchInput),
+            h("div", { class: "entity-list" }, ...entityRows()),
         ),
-        ["spell", "item", "creature"].includes(state.kind)
-            ? h(
-                  "button",
-                  {
-                      class: "btn",
-                      style: { width: "100%", marginBottom: "12px" },
-                      title: "Открыть существующую запись игры в форме, поправить и сохранить как свою",
-                      onClick: () => importFromGame(state.kind),
-                  },
-                  "Взять из игры как черновик…",
-              )
-            : h("div", { style: { marginBottom: "6px" } }),
-        h(
-            "button",
-            { class: "btn small ghost", style: { width: "100%", marginBottom: "10px" }, onClick: openKits },
-            "🎁 Добавить стартовый набор…",
-        ),
-        h("div", { class: "section-title" }, `В модуле: ${(state.entities[state.kind] ?? []).length}`),
-        searchInput,
-        h("div", { class: "entity-list" }, ...entityRows()),
     ];
 
     function entityRows() {
@@ -408,7 +397,7 @@ function renderSidebar() {
             ...rows,
             ...list.map((entity) => {
                 const iconName = iconShortName(entity.icon ?? "");
-                const iconId = state.iconIdByName.get(iconName.toLowerCase());
+                const picture = iconUrl(iconName);
                 return h(
                     "div",
                     {
@@ -417,8 +406,8 @@ function renderSidebar() {
                     },
                     h("div", {
                         class: "icon-tile",
-                        style: iconId ? { backgroundImage: `url(${iconUrl(iconId)})` } : undefined,
-                    }, iconId ? "" : KINDS[entity.kind]?.icon ?? "•"),
+                        style: picture ? { backgroundImage: `url(${picture})` } : undefined,
+                    }, picture ? "" : KINDS[entity.kind]?.icon ?? "•"),
                     h(
                         "div",
                         { class: "name" },
@@ -652,7 +641,7 @@ function renderEditor() {
         );
     }
 
-    const ctx = { catalog: state.catalog, spellNames: state.spellNames, iconIdByName: state.iconIdByName, localEntities: state.entities };
+    const ctx = { catalog: state.catalog, spellNames: state.spellNames, localEntities: state.entities };
 
     const idInput = h("input", {
         type: "text",
@@ -748,11 +737,16 @@ function renderEditor() {
             "div",
             { class: "card" },
             h("h3", {}, "Настройки: " + recipe.label),
-            ...renderFields(
-                recipe.fields.filter((field) => !commonNames.has(field.name)),
-                state.draft.params,
-                onDraftChange,
-                ctx,
+            // Две колонки на широком экране: длинная простыня полей читается тяжело.
+            h(
+                "div",
+                { class: "fields-grid" },
+                ...renderFields(
+                    recipe.fields.filter((field) => !commonNames.has(field.name)),
+                    state.draft.params,
+                    onDraftChange,
+                    ctx,
+                ),
             ),
         ),
 
@@ -760,30 +754,38 @@ function renderEditor() {
     ];
 }
 
-/** Кнопки под формой — общие для всех редакторов. */
+/**
+ * Панель действий под формой. На виду — сохранение и главное действие раздела,
+ * остальное убрано в меню: восемь кнопок в ряд читались как приборная панель.
+ */
 function editorActions() {
+    const isAddon = state.draft?.kind === "addon";
     return h(
         "div",
-        { style: { display: "flex", gap: "8px", marginBottom: "24px", flexWrap: "wrap" } },
+        { class: "action-bar" },
         h(
             "button",
             { class: "btn primary", disabled: state.busy, dataset: { role: "save" }, onClick: saveDraft },
             state.dirty ? "Сохранить изменения" : "Сохранено",
         ),
-        h("button", { class: "btn", onClick: duplicateDraft }, "Дублировать"),
-        h("button", { class: "btn", onClick: copyToModule, title: "Скопировать запись в другой модуль" }, "В другой модуль…"),
-        h("button", { class: "btn", onClick: openHistory, title: "Предыдущие сохранённые версии" }, "История…"),
-        h("button", { class: "btn danger", onClick: deleteDraft }, "Удалить"),
-        state.draft?.kind === "addon"
-            ? [
-                  h("button", { class: "btn primary", onClick: buildAddon, title: "Записать addon/generated/ui/*.ts и файл логики" }, "Собрать аддон"),
-                  h("button", { class: "btn", onClick: validateAddon, title: "tsc по addon/tsconfig.json — как перед build addon" }, "Проверить аддон"),
-              ]
-            : null,
+        isAddon ? h("button", { class: "btn", onClick: buildAddon, title: "Записать addon/generated/ui/*.ts и файл логики" }, "Собрать аддон") : null,
         h(
             "button",
             { class: "btn ghost", onClick: () => { state.showPreviewOnNarrow = !state.showPreviewOnNarrow; render(); } },
             state.showPreviewOnNarrow ? "Скрыть код" : "Показать код",
+        ),
+        h("div", { class: "spacer" }),
+        menuButton(
+            "Ещё…",
+            [
+                isAddon ? { label: "Проверить аддон (tsc)", onClick: validateAddon } : null,
+                { label: "Дублировать запись", onClick: duplicateDraft },
+                { label: "Скопировать в другой модуль…", onClick: copyToModule },
+                { label: "История версий…", onClick: openHistory },
+                { separator: true },
+                { label: "Удалить запись", onClick: deleteDraft, danger: true },
+            ].filter(Boolean),
+            { title: "Остальные действия с записью" },
         ),
     );
 }
@@ -1138,7 +1140,29 @@ async function deleteDraft() {
 // ── Предпросмотр и проверки ─────────────────────────────────────────────────
 
 function renderPreview() {
-    const blocks = [h("h3", {}, "Код, который получится")];
+    // Панель кода занимает место формы целиком (в дизайнере аддона — всегда),
+    // а кнопка «Скрыть код» живёт под формой: без своей кнопки выйти было нечем.
+    const back = state.showPreviewOnNarrow
+        ? h(
+              "button",
+              {
+                  class: "btn small",
+                  onClick: () => {
+                      state.showPreviewOnNarrow = false;
+                      render();
+                  },
+              },
+              state.draft?.kind === "addon" ? "← К дизайнеру" : "← К форме",
+          )
+        : null;
+    const blocks = [
+        h(
+            "div",
+            { style: { display: "flex", gap: "8px", alignItems: "center", justifyContent: "space-between" } },
+            h("h3", { style: { margin: "0" } }, "Код, который получится"),
+            back,
+        ),
+    ];
 
     for (const warning of state.preview.warnings ?? []) {
         blocks.push(h("div", { class: "banner warn small" }, warning));
@@ -1407,9 +1431,20 @@ function iconExtractorBlock() {
                 "div",
                 { class: "hint", style: { marginBottom: "6px" } },
                 ready
-                    ? "Студия прочитает архивы клиента и сложит PNG в свою папку icons/. Это занимает несколько минут и делается один раз."
+                    ? "Студия прочитает архивы клиента и сложит PNG всех иконок в свою папку icons/. Это занимает пару минут и делается один раз; повторный запуск только докачивает недостающее. То же самое без студии: unpack.bat icons в её папке."
                     : `Не хватает инструментов: ${!status.tools?.extractor ? "tools/mpqextractor.exe рядом со студией; " : ""}${!status.tools?.converter ? "bin/BLPConverter/blpconverter.exe в tswow" : ""}`,
             ),
+            status.counts?.catalog
+                ? h(
+                      "div",
+                      { class: "small muted", style: { marginBottom: "6px" } },
+                      t("Иконок в каталоге: {1}, с картинкой: {2}, без картинки: {3}", {
+                          1: status.counts.catalog,
+                          2: status.counts.png,
+                          3: status.counts.missing,
+                      }),
+                  )
+                : null,
             h("div", { style: { display: "flex", gap: "8px" } },
                 clientInput,
                 h(

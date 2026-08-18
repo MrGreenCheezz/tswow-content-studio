@@ -4,7 +4,7 @@ import { helpFor } from "../../shared/effect-help.mjs";
 import { describeSpell, describeSpellEn } from "../../shared/recipes/spell-describe.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
 import { CORE_PROC_FLAGS } from "../../shared/recipes/spell.mjs";
-import { chain, hasId, idOf, Writer } from "./emit.mjs";
+import { chain, hasId, idOf, isNumber, Writer } from "./emit.mjs";
 
 /** Разбивает пояснение на строки комментария нужной ширины. */
 function wrapComment(text, width) {
@@ -122,6 +122,11 @@ function emitEffect(writer, variable, effect, index, catalog, warnings, opener =
         extraLines.push(`effect.MiscValueB.set(${Number(effect.miscValueB)});`);
     }
     if (hasId(effect.triggerSpell)) extraLines.push(`effect.TriggerSpell.set(${idOf(effect.triggerSpell, ctx)});`);
+    // Остальные ячейки SpellEffect: период ауры и формула величины
+    if (isNumber(effect.auraPeriod)) extraLines.push(`effect.AuraPeriod.set(${Number(effect.auraPeriod)});`);
+    if (isNumber(effect.dieSides)) extraLines.push(`effect.PointsDieSides.set(${Number(effect.dieSides)});`);
+    if (isNumber(effect.perLevel)) extraLines.push(`effect.PointsPerLevel.set(${Number(effect.perLevel)});`);
+    if (isNumber(effect.perCombo)) extraLines.push(`effect.PointsPerCombo.set(${Number(effect.perCombo)});`);
     if (effect.position) {
         const { map, x, y, z, orientation } = effect.position;
         extraLines.push(`effect.TargetPosition.setSpread(${map}, ${x}, ${y}, ${z}, ${orientation ?? 0});`);

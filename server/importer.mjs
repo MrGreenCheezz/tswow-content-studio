@@ -270,6 +270,131 @@ export async function importCreature(id) {
     };
 }
 
+/** Тип объекта из gameobject_template → рецепт студии с его полями. */
+const GAMEOBJECT_RECIPE_BY_TYPE = {
+    0: "door",
+    2: "questgiver",
+    3: "chest",
+    6: "trap",
+    7: "chair",
+    8: "spell-focus",
+    9: "text",
+    10: "button",
+    16: "ritual",
+    17: "mailbox",
+    21: "meeting-stone",
+    23: "fishing-hole",
+};
+
+export async function importGameObject(id) {
+    const { row: r, localizedName, note } = await templateRow("gameobject", id, "Объект");
+    const n = (column) => Number(r[column]) || 0;
+    const data = (index) => n(`Data${index}`);
+    const type = n("type");
+    const recipe = GAMEOBJECT_RECIPE_BY_TYPE[type] ?? "custom";
+    const nameEn = r.name ?? "";
+    const name = localizedName || nameEn;
+
+    // Поля data у каждого типа значат своё. Раскладку берём из самого tswow
+    // (std/GameObject/GameObjectTemplate.js: там у каждого именованного поля
+    // указана своя колонка Data), чтобы черновик совпадал с оригиналом.
+    const params = { size: Number(r.size) || 1, spawns: [] };
+    if (recipe === "chest") Object.assign(params, { level: data(9), restockSeconds: data(2), consumable: data(3) === 1, loot: [] });
+    else if (recipe === "door") Object.assign(params, { startOpen: data(0) === 1, autoCloseSeconds: Math.round(data(2) / 1000) });
+    else if (recipe === "button") Object.assign(params, { spell: data(10), cooldownSeconds: data(6), castBarCaption: r.castBarCaption ?? "" });
+    else if (recipe === "trap") Object.assign(params, { spell: data(3), diameter: data(2), cooldownSeconds: data(5), startDelaySeconds: data(7), level: data(1), stealthed: data(9) === 1 });
+    else if (recipe === "chair") Object.assign(params, { slots: data(0), height: data(1), onlyCreatorUse: data(2) === 1 });
+    else if (recipe === "spell-focus") Object.assign(params, { focus: data(0), distance: data(1), large: data(5) === 1 });
+    else if (recipe === "text") Object.assign(params, { page: data(0), allowMounted: data(3) === 1 });
+    else if (recipe === "fishing-hole") Object.assign(params, { radius: data(0), minSuccess: data(2), maxSuccess: data(3), loot: [] });
+    else if (recipe === "meeting-stone") Object.assign(params, { minLevel: data(0), maxLevel: data(1), area: data(2) });
+    else if (recipe === "ritual") Object.assign(params, { spell: data(1), participants: data(0), persistent: data(3) === 1 });
+    else {
+        // Незнакомый тип — экспертный режим: отдаём поля как есть.
+        const raw = [];
+        for (let index = 0; index <= 23; index++) if (data(index)) raw.push({ index, value: data(index) });
+        Object.assign(params, { goType: type, faction: n("faction"), icon: r.IconName ?? "", castBarCaption: r.castBarCaption ?? "", data: raw });
+    }
+
+    return {
+        kind: "gameobject",
+        recipe,
+        name: { ru: name, en: localizedName ? nameEn : "" },
+        display: n("displayId"),
+        parent: Number(id),
+        params,
+        note: `Черновик по объекту «${name}» (#${id}), тип ${type}. Основа = #${id}: модель и незаданные поля возьмутся оттуда.${note ? ` ${note}` : ""}`,
+    };
+}
+
+export async function importQuest(id) {
+    const { row: r, localizedName, note } = await templateRow("quest", id, "Задание");
+    const n = (column) => Number(r[column]) || 0;
+    const titleEn = r.LogTitle ?? r.Title ?? "";
+    const title = localizedName || titleEn;
+
+    // Цели задания лежат в четырёх парах колонок: кого убить или что принести.
+    const killTargets = [];
+    const collectItems = [];
+    for (let index = 1; index <= 4; index++) {
+        const target = n(`RequiredNpcOrGo${index}`);
+        const targetCount = n(`RequiredNpcOrGoCount${index}`);
+        if (target > 0 && targetCount > 0) killTargets.push({ creature: target, count: targetCount });
+        const item = n(`RequiredItemId${index}`);
+        const itemCount = n(`RequiredItemCount${index}`);
+        if (item > 0 && itemCount > 0) collectItems.push({ item, count: itemCount });
+    }
+    const rewardItems = [];
+    for (let index = 1; index <= 4; index++) {
+        const item = n(`RewardItem${index}`);
+        if (item > 0) rewardItems.push({ item, count: Math.max(1, n(`RewardAmount${index}`)) });
+    }
+    const choiceItems = [];
+    for (let index = 1; index <= 6; index++) {
+        const item = n(`RewardChoiceItemID${index}`);
+        if (item > 0) choiceItems.push({ item, count: Math.max(1, n(`RewardChoiceItemQuantity${index}`)) });
+    }
+
+    // Простые задания раскладываются в свои рецепты, остальное — в экспертный.
+    let recipe = "custom";
+    const params = {
+        questLevel: n("QuestLevel"),
+        minLevel: n("MinLevel"),
+        starter: 0,
+        ender: 0,
+        money: n("RewardMoney"),
+        rewardItems,
+        choiceItems,
+        repeatable: n("Flags") % 2 === 1,
+        killTargets,
+        collectItems,
+        timeLimit: n("LimitTime"),
+    };
+    if (killTargets.length === 1 && collectItems.length === 0) {
+        recipe = "kill";
+        params.target = killTargets[0].creature;
+        params.count = killTargets[0].count;
+    } else if (collectItems.length === 1 && killTargets.length === 0) {
+        recipe = "collect";
+        params.item = collectItems[0].item;
+        params.count = collectItems[0].count;
+    } else if (killTargets.length === 0 && collectItems.length === 0) {
+        recipe = "talk";
+    }
+
+    return {
+        kind: "quest",
+        recipe,
+        name: { ru: title, en: localizedName ? titleEn : "" },
+        description: { ru: r.LogDescription ?? "", en: "" },
+        objectiveText: { ru: r.QuestDescription ?? "", en: "" },
+        completeText: { ru: r.QuestCompletionLog ?? "", en: "" },
+        parent: Number(id),
+        params,
+        note: `Черновик по заданию «${title}» (#${id}).${note ? ` ${note}` : ""}`,
+    };
+}
+
 export async function importEntity(kind, id) {
     switch (kind) {
         case "spell":
@@ -278,7 +403,11 @@ export async function importEntity(kind, id) {
             return await importItem(Number(id));
         case "creature":
             return await importCreature(Number(id));
+        case "gameobject":
+            return await importGameObject(Number(id));
+        case "quest":
+            return await importQuest(Number(id));
         default:
-            throw new Error(`Взять за основу можно заклинание, предмет или существо (${kind} — пока нет).`);
+            throw new Error(`Взять за основу можно заклинание, предмет, существо, объект или задание (${kind} — пока нет).`);
     }
 }

@@ -1,32 +1,91 @@
+/* Оформление студии: тёмное дерево и бронза, как в интерфейсе игры.
+ *
+ * Шрифты и подложки берутся из распакованного клиента (/ui/…). Если клиент ещё
+ * не распакован, всё честно откатывается на системный шрифт и сплошные цвета —
+ * поэтому картинки здесь только фоном, а не единственным способом что-то нарисовать.
+ */
+
+/* Из шрифтов клиента браузер принимает не все: FRIZQT и FRIENDS не проходят
+ * проверку таблиц (OTS) и молча не грузятся. Берём те, что грузятся: MORPHEUS —
+ * заголовки, ARIALN — мелкие подписи. Основной текст остаётся системным: так
+ * читаемее, а игровой характер держат заголовки. */
+@font-face { font-family: "WoWTitle"; src: url("/ui/Fonts/MORPHEUS.TTF") format("truetype"); font-display: swap; }
+@font-face { font-family: "WoWLabel"; src: url("/ui/Fonts/ARIALN.TTF") format("truetype"); font-display: swap; }
+
 :root {
     color-scheme: dark;
-    --bg: #12141a;
-    --panel: #191c24;
-    --panel-2: #1f2330;
-    --line: #2c3140;
-    --text: #e6e8ef;
-    --muted: #9aa3b8;
+
+    /* Поверхности: тёплый тёмный, как подложка окон игры */
+    --bg: #0d0b08;
+    --panel: #17130d;
+    --panel-2: #1f1a12;
+    --panel-3: #292218;
+    --sunken: #0b0906;
+
+    /* Бронза и золото */
+    --line: #3a2f20;
+    --line-strong: #6d5326;
     --accent: #f0b64b;
-    --accent-soft: rgba(240, 182, 75, 0.14);
-    --good: #5fd08a;
+    --accent-2: #ffd98a;
+    --accent-soft: rgba(240, 182, 75, 0.13);
+
+    --text: #ece2cf;
+    --muted: #a08f74;
+    --good: #74d39a;
     --bad: #f0674f;
-    --info: #63a8f0;
+    --info: #74b6f0;
+
+    /* Шкала отступов: всё кратно 4, чтобы интерфейс дышал ровно */
+    --s1: 4px;
+    --s2: 8px;
+    --s3: 12px;
+    --s4: 16px;
+    --s5: 24px;
+    --s6: 32px;
+
     --radius: 10px;
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --radius-sm: 7px;
+    --radius-lg: 14px;
+    --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.5);
+    /* Тонкая тёмная окантовка изнутри — от неё бронзовая рамка выглядит объёмной */
+    --bevel: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+
+    --font-ui: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-game: "WoWTitle", "Segoe UI", serif;
+    --font-title: "WoWTitle", "Segoe UI", serif;
+    --font-label: "WoWLabel", "Segoe UI Condensed", "Segoe UI", sans-serif;
+    --font-code: "Cascadia Mono", Consolas, monospace;
+
+    /* Подложки из клиента: слабый рисунок дерева и камня под панелями */
+    --tex-panel: url("/ui/Interface/DialogFrame/UI-DialogBox-Background.png");
+    --tex-tooltip: url("/ui/Interface/Tooltips/UI-Tooltip-Background.png");
+
+    font-family: var(--font-ui);
 }
 
 * { box-sizing: border-box; }
 
 body {
     margin: 0;
-    background: var(--bg);
+    background:
+        radial-gradient(1200px 700px at 50% -10%, rgba(240, 182, 75, 0.05), transparent 60%),
+        var(--bg);
     color: var(--text);
     font-size: 14px;
+    line-height: 1.45;
 }
 
-.loading { padding: 40px; color: var(--muted); }
+.loading { padding: var(--s6); color: var(--muted); }
 
 button, input, select, textarea { font: inherit; color: inherit; }
+
+h1, h2, h3, h4 { font-family: var(--font-game); font-weight: 600; letter-spacing: 0.2px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a2218; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #3f3325; background-clip: content-box; }
 
 /* ── Каркас ─────────────────────────────────────────────────────────────── */
 
@@ -39,16 +98,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
+    gap: var(--s3);
+    padding: var(--s2) var(--s4);
+    background:
+        linear-gradient(rgba(23, 19, 13, 0.92), rgba(13, 11, 8, 0.96)),
+        var(--tex-panel) repeat;
+    border-bottom: 1px solid var(--line-strong);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
 .topbar .brand {
-    font-weight: 600;
-    letter-spacing: 0.2px;
+    font-family: var(--font-title);
+    font-size: 17px;
+    letter-spacing: 0.4px;
     color: var(--accent);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
     white-space: nowrap;
 }
 
@@ -60,135 +124,276 @@ button, input, select, textarea { font: inherit; color: inherit; }
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 40vw;
+    max-width: 30vw;
 }
 
 .workspace {
     display: grid;
-    grid-template-columns: 290px minmax(420px, 1fr) minmax(340px, 0.9fr);
+    grid-template-columns: 300px minmax(420px, 1fr) minmax(340px, 0.9fr);
     overflow: hidden;
 }
 
 @media (max-width: 1400px) {
-    .workspace { grid-template-columns: 260px 1fr; }
+    .workspace { grid-template-columns: 270px 1fr; }
     .workspace .preview-pane { display: none; }
-    .workspace.show-preview { grid-template-columns: 260px 1fr; }
+    .workspace.show-preview { grid-template-columns: 270px 1fr; }
     .workspace.show-preview .editor-pane { display: none; }
     .workspace.show-preview .preview-pane { display: flex; }
 }
 
 .sidebar, .editor-pane, .preview-pane {
     overflow-y: auto;
-    padding: 14px;
+    padding: var(--s4);
 }
 
-.sidebar { background: var(--panel); border-right: 1px solid var(--line); }
-.preview-pane { background: #0e1015; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.sidebar {
+    background: linear-gradient(rgba(23, 19, 13, 0.9), rgba(13, 11, 8, 0.94)), var(--tex-panel) repeat;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+}
+.editor-pane { padding-bottom: 0; }
+.preview-pane {
+    background: linear-gradient(rgba(11, 9, 6, 0.94), rgba(11, 9, 6, 0.97)), var(--tex-panel) repeat;
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+}
 
-/* ── Общие элементы ─────────────────────────────────────────────────────── */
+/* ── Кнопки ─────────────────────────────────────────────────────────────── */
 
 .btn {
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    background: linear-gradient(#2b2419, #1b1610);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     padding: 7px 13px;
     cursor: pointer;
-    transition: border-color 0.12s, background 0.12s;
+    white-space: nowrap;
+    box-shadow: var(--bevel);
+    transition: border-color 0.12s, color 0.12s, filter 0.12s;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent-2); }
+.btn:active { filter: brightness(0.92); }
+.btn.primary {
+    background: linear-gradient(#f7cd75, #d99a2c);
+    color: #2a1d05;
+    border-color: #8a6520;
+    font-weight: 700;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.btn.primary:hover { filter: brightness(1.07); color: #2a1d05; }
+.btn.ghost { background: transparent; border-color: var(--line); box-shadow: none; }
+.btn.ghost:hover { border-color: var(--line-strong); }
+.btn.danger:hover { border-color: var(--bad); color: var(--bad); }
+.btn:disabled { opacity: 0.42; cursor: default; filter: none; }
+.btn:disabled:hover { border-color: var(--line-strong); color: inherit; }
+.btn.small { padding: 4px 9px; font-size: 12px; }
+.btn.icon { padding: 5px 8px; }
+
+/* Кнопка, открывающая меню «ещё действия» */
+.menu-anchor { position: relative; display: inline-block; }
+.menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    min-width: 210px;
+    padding: var(--s1);
+    background: linear-gradient(rgba(31, 26, 18, 0.98), rgba(23, 19, 13, 0.99)), var(--tex-tooltip) repeat;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-2), var(--bevel);
+    z-index: 45;
+}
+.menu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
     white-space: nowrap;
 }
-.btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.btn.ghost { background: transparent; }
-.btn.danger:hover { border-color: var(--bad); color: var(--bad); }
-.btn:disabled { opacity: 0.45; cursor: default; }
-.btn.small { padding: 4px 9px; font-size: 12px; }
+.menu button:hover { background: var(--accent-soft); color: var(--accent-2); }
+.menu button.danger:hover { color: var(--bad); background: rgba(240, 103, 79, 0.12); }
+.menu .sep { height: 1px; background: var(--line); margin: var(--s1) 6px; }
+
+/* ── Поля ───────────────────────────────────────────────────────────────── */
 
 input[type="text"], input[type="number"], select, textarea {
     width: 100%;
-    background: #12141b;
+    background: var(--sunken);
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 7px 10px;
     outline: none;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+    transition: border-color 0.12s, box-shadow 0.12s;
 }
-input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-textarea { resize: vertical; min-height: 62px; }
+input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 0 3px var(--accent-soft);
+}
+textarea { resize: vertical; min-height: 62px; font-family: var(--font-code); font-size: 12.5px; }
 
-label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+label.check { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
 label.check input { width: auto; }
 
 .section-title {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-family: var(--font-label);
     text-transform: uppercase;
     font-size: 11px;
-    letter-spacing: 0.8px;
-    color: var(--muted);
-    margin: 16px 0 8px;
+    letter-spacing: 1px;
+    color: var(--accent);
+    opacity: 0.85;
+    margin: var(--s5) 0 var(--s3);
+}
+.section-title::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--line-strong), transparent);
 }
 .section-title:first-child { margin-top: 0; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
-.hint { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.45; }
+.hint { color: var(--muted); font-size: 12px; margin-top: var(--s1); line-height: 1.45; opacity: 0.9; }
 
 /* ── Список контента ────────────────────────────────────────────────────── */
 
-.entity-list { display: flex; flex-direction: column; gap: 4px; }
+.entity-list { display: flex; flex-direction: column; gap: 3px; }
 
 .entity-item {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 7px 9px;
-    border-radius: 8px;
+    gap: var(--s2);
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     border: 1px solid transparent;
 }
 .entity-item:hover { background: var(--panel-2); }
-.entity-item.active { background: var(--accent-soft); border-color: rgba(240, 182, 75, 0.4); }
+.entity-item.active {
+    background: linear-gradient(90deg, var(--accent-soft), transparent 85%);
+    border-color: rgba(240, 182, 75, 0.35);
+}
 .entity-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entity-item .kind { font-size: 11px; color: var(--muted); }
 
 .icon-tile {
     width: 30px; height: 30px;
     border-radius: 6px;
-    border: 1px solid var(--line);
-    background: #0b0d12 center/cover no-repeat;
+    border: 1px solid var(--line-strong);
+    background: var(--sunken) center/cover no-repeat;
     flex: none;
     display: grid;
     place-items: center;
     font-size: 15px;
+    box-shadow: var(--bevel);
 }
 
-.kind-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+/* Разделы контента: список с иконками вместо россыпи кнопок */
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    padding: 6px 9px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-size: 13px;
+}
+.nav-item:hover { background: var(--panel-2); }
+.nav-item.active {
+    background: linear-gradient(90deg, var(--accent-soft), transparent 85%);
+    border-color: rgba(240, 182, 75, 0.35);
+    color: var(--accent-2);
+}
+.nav-item .ico { width: 18px; text-align: center; flex: none; }
+.nav-item .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item .count {
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(0, 0, 0, 0.35);
+    border-radius: 999px;
+    padding: 0 6px;
+}
+.nav-item.active .count { color: var(--accent-2); }
+
+.sidebar-search { position: sticky; top: 0; z-index: 2; padding-bottom: var(--s2); background: linear-gradient(var(--panel) 70%, transparent); }
+
+.kind-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s3); }
 .kind-tabs .btn.active { border-color: var(--accent); color: var(--accent); }
 
-/* ── Формы ──────────────────────────────────────────────────────────────── */
+/* ── Карточки и формы ───────────────────────────────────────────────────── */
 
 .card {
-    background: var(--panel);
-    border: 1px solid var(--line);
+    background: linear-gradient(rgba(31, 26, 18, 0.92), rgba(23, 19, 13, 0.95)), var(--tex-panel) repeat;
+    border: 1px solid var(--line-strong);
     border-radius: var(--radius);
-    padding: 14px;
-    margin-bottom: 14px;
+    padding: var(--s4);
+    margin-bottom: var(--s4);
+    box-shadow: var(--shadow-1), var(--bevel);
 }
-.card > h3 { margin: 0 0 12px; font-size: 15px; }
+.card > h3 { margin: 0 0 var(--s3); font-size: 15px; color: var(--accent-2); }
 
-.field { margin-bottom: 12px; }
-.field > label.title { display: block; margin-bottom: 5px; font-weight: 500; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field { margin-bottom: var(--s3); min-width: 0; }
+.field > label.title { display: block; margin-bottom: var(--s1); font-weight: 500; color: #d8ccb6; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
 
-.recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+/* Длинные формы в две колонки: короткие поля рядом, широкие — во всю строку */
+.fields-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 0 var(--s4);
+    align-items: start;
+}
+.fields-grid > .wide, .fields-grid > .section-title, .fields-grid > .banner { grid-column: 1 / -1; }
+@media (max-width: 1100px) { .fields-grid { grid-template-columns: 1fr; } }
+
+/* Сворачиваемый блок редких настроек */
+details.field > summary { cursor: pointer; font-weight: 500; color: #d8ccb6; padding: var(--s1) 0; }
+details.field > summary::marker { color: var(--accent); }
+details.field[open] > summary { margin-bottom: var(--s2); }
+
+/* Панель действий под формой: главное всегда под рукой */
+.action-bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    gap: var(--s2);
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--s3) 0;
+    margin-top: var(--s4);
+    background: linear-gradient(to top, var(--bg) 62%, rgba(13, 11, 8, 0));
+    z-index: 3;
+}
+.action-bar .spacer { flex: 1; }
+
+.recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s2); }
 .recipe-card {
     text-align: left;
-    padding: 10px 12px;
-    border-radius: 9px;
+    padding: var(--s3);
+    border-radius: var(--radius-sm);
     border: 1px solid var(--line);
-    background: var(--panel-2);
+    background: linear-gradient(#241e15, #1a150f);
     cursor: pointer;
+    box-shadow: var(--bevel);
 }
 .recipe-card:hover { border-color: var(--accent); }
-.recipe-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.recipe-card.active { border-color: var(--accent); background: linear-gradient(#2e2415, #211a11); }
 .recipe-card .title { font-weight: 600; }
 .recipe-card .hint { margin-top: 3px; }
 
@@ -197,40 +402,195 @@ label.check input { width: auto; }
     padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid var(--line);
-    background: var(--panel-2);
+    background: linear-gradient(#241e15, #1a150f);
     cursor: pointer;
     font-size: 12px;
 }
-.chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.chip:hover { border-color: var(--line-strong); }
+.chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-2); }
 
 .picker-value {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--s2);
     padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #12141b;
+    border-radius: var(--radius-sm);
+    background: var(--sunken);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 .picker-value .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Предпросмотр модели ────────────────────────────────────────────────── */
+
+.model-preview:empty { display: none; }
+.model-preview-body {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-top: var(--s2);
+    padding: var(--s2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.22);
+}
+.model-preview-body .grow { flex: 1; min-width: 0; word-break: break-all; }
+.model-texture {
+    width: 64px; height: 64px;
+    flex: none;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--sunken) center/cover no-repeat;
+    box-shadow: var(--bevel);
+}
+
+/* Список выбора с моделью сбоку: слева строки, справа то, что берёшь */
+.picker-with-preview { display: flex; gap: var(--s3); align-items: flex-start; }
+.picker-with-preview .result-list { flex: 1; min-width: 0; }
+.picker-preview-side { width: 216px; flex: none; }
+.picker-preview .model-preview-body { flex-direction: column; align-items: stretch; margin-top: var(--s1); }
+.picker-preview .model-canvas { width: 100%; height: 190px; }
+@media (max-width: 760px) { .picker-with-preview { flex-direction: column; } .picker-preview-side { width: 100%; } }
+
+/* Сама модель: крутится мышью, поэтому курсор — «взять» */
+.model-canvas {
+    width: 190px;
+    height: 190px;
+    flex: none;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: radial-gradient(circle at 50% 35%, #1d1811, #0b0906 70%);
+    box-shadow: var(--bevel);
+    cursor: grab;
+    touch-action: none;
+}
+.model-canvas:active { cursor: grabbing; }
+
+/* ── Дерево талантов: сетка как во вкладке игры ─────────────────────────── */
+
+.talent-layout { display: grid; grid-template-columns: auto minmax(240px, 1fr); gap: var(--s4); align-items: start; }
+@media (max-width: 1000px) { .talent-layout { grid-template-columns: 1fr; } }
+
+.talent-board {
+    padding: var(--s3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: linear-gradient(rgba(20, 16, 11, 0.92), rgba(12, 10, 7, 0.96)), var(--tex-panel) repeat;
+    box-shadow: var(--bevel);
+    overflow-x: auto;
+}
+/* Сетка и стрелки лежат друг на друге: SVG рисуется поверх клеток */
+.talent-grid { position: relative; display: flex; flex-direction: column; gap: var(--s2); width: max-content; }
+.talent-row { display: flex; gap: var(--s2); align-items: center; }
+.talent-row-label { width: 62px; text-align: right; flex: none; font-size: 11px; }
+
+.talent-cell {
+    position: relative;
+    width: 54px; height: 54px;
+    flex: none;
+    border: 1px dashed rgba(109, 83, 38, 0.5);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.28);
+    display: grid; place-items: center;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+}
+.talent-cell:hover { border-color: var(--accent); background: rgba(240, 182, 75, 0.08); }
+.talent-cell.filled { border-style: solid; border-color: var(--line-strong); background: rgba(0, 0, 0, 0.45); }
+.talent-cell.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.talent-cell.drop { border-color: var(--good); background: rgba(116, 211, 154, 0.12); }
+/* Штатный талант ветки: клетка занята игрой — своё сюда не поставить */
+.talent-cell.stock { border-style: solid; border-color: rgba(160, 143, 116, 0.35); background: rgba(0, 0, 0, 0.5); cursor: not-allowed; }
+.talent-cell.stock .talent-icon { filter: grayscale(0.8) brightness(0.6); box-shadow: none; }
+.talent-cell.stock .talent-ranks { color: var(--muted); }
+.talent-cell.stock:hover { border-color: rgba(240, 182, 75, 0.4); background: rgba(0, 0, 0, 0.5); }
+.talent-cell .plus { color: var(--muted); opacity: 0.5; font-size: 18px; }
+.talent-cell:hover .plus { opacity: 1; color: var(--accent); }
+
+.talent-tile { position: relative; width: 46px; height: 46px; cursor: grab; }
+.talent-tile:active { cursor: grabbing; }
+.talent-icon {
+    width: 100%; height: 100%;
+    border-radius: 5px;
+    border: 1px solid #000;
+    background: var(--sunken) center/cover no-repeat;
+    box-shadow: 0 0 0 1px rgba(240, 182, 75, 0.35);
+}
+.talent-ranks {
+    position: absolute;
+    right: -3px; bottom: -3px;
+    min-width: 16px;
+    padding: 0 3px;
+    border-radius: 4px;
+    background: #12100a;
+    border: 1px solid var(--line-strong);
+    color: var(--accent-2);
+    font-size: 11px;
+    line-height: 15px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Стрелки зависимостей поверх сетки; клетки остаются кликабельными */
+.talent-arrows { position: absolute; left: 70px; top: 0; pointer-events: none; overflow: visible; }
+.talent-arrow { fill: none; stroke: rgba(240, 182, 75, 0.65); stroke-width: 2; }
+
+.talent-toolbar { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+.talent-toolbar .grow { flex: 1; }
+.talent-editor {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--s3);
+    background: rgba(0, 0, 0, 0.22);
+}
+.talent-editor-head { font-family: var(--font-game); color: var(--accent-2); margin-bottom: var(--s2); }
+
+/* ── Строки списков (таланты, товары, добыча, цели) ─────────────────────── */
+
+.row-list-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    align-items: flex-end;
+    padding: var(--s2);
+    margin-bottom: var(--s2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.18);
+}
+.row-list-cell { min-width: 0; }
+.row-list-cell.num { flex: 0 0 96px; }
+.row-list-cell.flag { flex: 0 0 70px; }
+.row-list-cell.pick { flex: 1 1 170px; }
+.row-list-cell.ref { flex: 2 1 240px; }
+.row-list-label {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.row-list-row > .btn { align-self: flex-end; margin-left: auto; }
 
 /* ── Эффекты (экспертный режим) ─────────────────────────────────────────── */
 
 .effect-card {
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    padding: 11px;
-    margin-bottom: 10px;
-    background: var(--panel-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: var(--s3);
+    margin-bottom: var(--s3);
+    background: linear-gradient(rgba(38, 32, 24, 0.9), rgba(26, 21, 15, 0.95));
+    box-shadow: var(--bevel);
 }
-.effect-card .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.effect-card .head { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
 .effect-card .head .num {
     width: 22px; height: 22px; border-radius: 6px;
     background: var(--accent-soft); color: var(--accent);
     display: grid; place-items: center; font-size: 12px; flex: none;
+    border: 1px solid rgba(240, 182, 75, 0.3);
 }
-.effect-card .head .grow { flex: 1; font-weight: 600; }
-
+.effect-card .head .grow { flex: 1; font-weight: 600; font-family: var(--font-game); }
 /* ── Предпросмотр кода ──────────────────────────────────────────────────── */
 
 .preview-pane h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
@@ -433,3 +793,50 @@ input.invalid, textarea.invalid { border-color: var(--bad) !important; }
 .icon-grid button img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 7px; pointer-events: none; }
 .icon-grid button.no-png { background: linear-gradient(135deg, #1a1d26, #0b0d12); }
 .icon-grid .icon-tile-name { font-size: 8px; line-height: 1.1; color: var(--muted); padding: 2px; word-break: break-all; text-align: center; }
+
+/* ── Оформление служебных панелей под общий стиль ───────────────────────── */
+
+.preview-pane h3 { font-family: var(--font-label); color: var(--accent); opacity: 0.85; }
+pre.code {
+    background: linear-gradient(rgba(8, 7, 5, 0.96), rgba(8, 7, 5, 0.99)), var(--tex-tooltip) repeat;
+    border-color: var(--line-strong);
+    box-shadow: var(--bevel);
+    font-family: var(--font-code);
+}
+
+.banner {
+    border-color: var(--line-strong);
+    background: rgba(0, 0, 0, 0.25);
+    box-shadow: var(--bevel);
+}
+.banner.warn { border-color: #7a5f24; background: rgba(240, 182, 75, 0.09); }
+.banner.bad { border-color: #7a3628; background: rgba(240, 103, 79, 0.1); }
+.banner.good { border-color: #35634a; background: rgba(116, 211, 154, 0.08); }
+
+.toast {
+    background: linear-gradient(rgba(31, 26, 18, 0.98), rgba(20, 17, 12, 0.99)), var(--tex-tooltip) repeat;
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-2), var(--bevel);
+}
+
+.modal {
+    background: linear-gradient(rgba(28, 23, 16, 0.98), rgba(19, 16, 11, 0.99)), var(--tex-panel) repeat;
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-2), var(--bevel);
+}
+.modal header { border-bottom-color: var(--line-strong); }
+.modal header .grow { font-family: var(--font-game); color: var(--accent-2); }
+.modal footer { border-top-color: var(--line-strong); }
+
+.result-row:hover { background: var(--panel-2); border-color: var(--line-strong); }
+.icon-grid button { border-color: var(--line); background-color: var(--sunken); }
+.icon-grid button:hover { border-color: var(--accent); }
+.list-table td, .list-table th { border-bottom-color: var(--line); }
+
+.designer-canvas-frame {
+    background: #0b0d12 radial-gradient(circle at 50% 40%, #1c2333 0, #0b0d12 70%);
+    border-color: var(--line-strong);
+    box-shadow: var(--bevel);
+}
+.designer-texture-tile { border-color: var(--line); background: rgba(0, 0, 0, 0.25); }
+.designer-texture-tile:hover { border-color: var(--accent); }

@@ -371,7 +371,7 @@ async function tdbSearchRaw(kind, text, limit) {
     const index = await tdbIndex();
     const list = index.lists[kind] ?? [];
     const term = String(text ?? "").trim().toLowerCase();
-    const cap = Math.min(limit, 200);
+    const cap = Math.min(limit, 500);
     if (!term) return list.slice(0, cap);
     const asNumber = Number(term);
     if (Number.isInteger(asNumber) && asNumber > 0) {

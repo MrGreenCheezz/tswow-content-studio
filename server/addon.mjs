@@ -2,9 +2,10 @@
 //
 // Экраны (kind "addon") живут в content/addon/*.json и собираются в
 // modules/<mod>/addon/generated/ui/<Имя>.ts. Точка входа addon/addon.ts
-// подключает generated/ui; файл логики addon/<id>.logic.ts создаётся один раз
-// и дальше принадлежит человеку. Проверка — tsc из инсталяции tswow по
-// addon/tsconfig.json (тот же конфиг, что пишет tswow при `build addon`).
+// подключает generated/ui/all-screens; файл логики addon/<id>.logic.ts
+// создаётся один раз и дальше принадлежит человеку. Проверка — tsc из
+// инсталяции tswow по addon/tsconfig.json (тот же конфиг, что пишет tswow
+// при `build addon`).
 
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,21 @@ import { BLIZZARD_FRAMES } from "../shared/ui-model.mjs";
 import { installPaths } from "./config.mjs";
 import { listEntities, modulePath } from "./project.mjs";
 import { defaultScreen, pascalCase } from "../shared/ui-model.mjs";
+
+/**
+ * Сводный файл экранов. Имя не index.ts намеренно: при регистрации модуля tswow
+ * отбрасывает «.index» (addons/RequirePreload.ts), а путь в require оставляет как
+ * есть — require к index-файлу в игре не находится никогда.
+ */
+const SCREENS_MODULE = "all-screens";
+const SCREENS_FILE = `${SCREENS_MODULE}.ts`;
+/** Как точка входа подключает экраны: импорт с присвоением плюс использование. */
+const screensImport = () => [
+    localizeCode("// Экраны из дизайнера интерфейса студии."),
+    `import { screens } from "./generated/ui/${SCREENS_MODULE}";`,
+    localizeCode("// Ссылка обязательна: неиспользуемый импорт tstl просто выбросит."),
+    "export const uiScreens = screens;",
+];
 
 /** IR экрана из сохранённой записи. */
 export function buildAddonIR(entity) {
@@ -48,7 +64,7 @@ export function previewAddon(entity, moduleName) {
         return { code: result.code, logic: "", warnings, screenName: result.screenName };
     }
     const result = emitAddonScreen(ir, moduleName, warnings);
-    return { code: result.code, logic: emitLogicStub(ir, result.screenName, result.handlers, moduleName), warnings, screenName: result.screenName };
+    return { code: result.code, logic: emitLogicStub(ir, result.screenName, result.handlers, moduleName, result.widgets), warnings, screenName: result.screenName };
 }
 
 function addonDir(moduleName) {
@@ -155,30 +171,41 @@ export function buildAddon(moduleName) {
             const file = join(generated, `${result.screenName}.ts`);
             writeFileSync(file, result.code, "utf8");
             files.push(file);
-            screens.push({ entity, screenName: result.screenName, handlers: result.handlers, ir });
+            screens.push({ entity, screenName: result.screenName, handlers: result.handlers, widgets: result.widgets ?? [], ir });
         } catch (error) {
             warnings.push(`«${entity.name?.ru || entity.id}»: ${error.message}`);
         }
     }
 
-    // Мёртвые экраны убираем
-    const keep = new Set([...screens.map((screen) => `${screen.screenName}.ts`), "index.ts"]);
+    // Мёртвые экраны убираем (заодно уходит старый index.ts — см. ниже про SCREENS_FILE)
+    const keep = new Set([...screens.map((screen) => `${screen.screenName}.ts`), SCREENS_FILE]);
     for (const name of readdirSync(generated)) if (name.endsWith(".ts") && !keep.has(name)) rmSync(join(generated, name));
 
-    // Индекс generated/ui: подключает файлы логики (они импортируют экраны сами)
+    // Сводный файл generated/ui: подключает файлы логики (они импортируют экраны сами).
+    //
+    // Импорты обязательно с присвоением (import * as …), и файл не может называться
+    // index.ts. Причина в tswow: пути в require он переписывает только в строках вида
+    // `local X = require("…")` (runtime/Addon.ts), а при регистрации модуля отбрасывает
+    // «.index» (addons/RequirePreload.ts). Побочный импорт `import "./x"` компилируется
+    // в голый require со старым путём — в игре это «Module not preloaded: addon.…» на
+    // самой первой строке, и аддон не грузится целиком.
     const logicImports = [];
+    const logicNames = [];
     for (const screen of screens) {
+        const alias = `${variableName(screen.screenName)}Module`;
         if (screen.ir.mode === "blizzard") {
-            // Правкам штатного интерфейса файл логики не нужен — подключаем напрямую
-            logicImports.push(`import "./${screen.screenName}";`);
+            // Правкам штатного интерфейса файл логики не нужен — подключаем экран напрямую
+            logicImports.push(`import * as ${alias} from "./${screen.screenName}";`);
+            logicNames.push({ alias, key: screen.entity.id });
             continue;
         }
         const logicFile = join(root, `${screen.entity.id}.logic.ts`);
         if (!existsSync(logicFile)) {
-            writeFileSync(logicFile, localizeCode(emitLogicStub(screen.ir, screen.screenName, screen.handlers, moduleName)), "utf8");
+            writeFileSync(logicFile, localizeCode(emitLogicStub(screen.ir, screen.screenName, screen.handlers, moduleName, screen.widgets)), "utf8");
             created.push(logicFile);
         }
-        logicImports.push(`import "../../${screen.entity.id}.logic";`);
+        logicImports.push(`import * as ${alias} from "../../${screen.entity.id}.logic";`);
+        logicNames.push({ alias, key: screen.entity.id });
     }
 
     // Файл логики принадлежит человеку и остаётся на диске, но он импортирует наш
@@ -198,7 +225,7 @@ export function buildAddon(moduleName) {
         }
     }
     writeFileSync(
-        join(generated, "index.ts"),
+        join(generated, SCREENS_FILE),
         localizeCode([
             "/**",
             " * Экраны, собранные дизайнером интерфейса студии. Файл создаётся автоматически.",
@@ -208,20 +235,32 @@ export function buildAddon(moduleName) {
             "",
             ...logicImports,
             "",
+            "/** Модули экранов. Обращение к ним обязательно: иначе tstl выбросит импорты как неиспользуемые. */",
+            "export const screens = {",
+            ...logicNames.map((entry) => `    ${JSON.stringify(entry.key)}: ${entry.alias},`),
+            "};",
+            "",
         ].join("\n")),
         "utf8",
     );
-    files.push(join(generated, "index.ts"));
+    files.push(join(generated, SCREENS_FILE));
 
     // Точка входа аддона и служебные файлы, как их создаёт tswow
     const entry = join(root, "addon.ts");
-    const importLine = 'import "./generated/ui";';
+    const importLines = screensImport();
     if (!existsSync(entry)) {
-        writeFileSync(entry, localizeCode(["// Точка входа аддона модуля (tswow: addon/addon.ts → Lua).", "// Экраны из дизайнера студии подключаются строкой ниже; свой код можно писать здесь.", "", importLine, ""].join("\n")), "utf8");
+        writeFileSync(entry, localizeCode(["// Точка входа аддона модуля (tswow: addon/addon.ts → Lua).", "// Экраны из дизайнера студии подключаются строками ниже; свой код можно писать здесь.", ""].join("\n")) + `\n${importLines.join("\n")}\n`, "utf8");
         created.push(entry);
     } else {
-        const text = readFileSync(entry, "utf8");
-        if (!text.includes("./generated/ui")) writeFileSync(entry, `${text.trimEnd()}\n\n${localizeCode("// Экраны из дизайнера интерфейса студии.")}\n${importLine}\n`, "utf8");
+        let text = readFileSync(entry, "utf8");
+        // Старая строка подключения ломала аддон в игре (голый require + index) — заменяем
+        // вместе с комментарием студии над ней, иначе он остаётся сиротой.
+        const legacy = /(?:^[ \t]*\/\/[^\n]*(?:дизайнер|designer)[^\n]*\r?\n)?^[ \t]*import\s+"\.\/generated\/ui(?:\/index)?";[ \t]*\r?\n?/gm;
+        if (legacy.test(text)) {
+            writeFileSync(entry, `${text.replace(legacy, "").trimEnd()}\n\n${importLines.join("\n")}\n`, "utf8");
+        } else if (!text.includes(`./generated/ui/${SCREENS_MODULE}`)) {
+            writeFileSync(entry, `${text.trimEnd()}\n\n${importLines.join("\n")}\n`, "utf8");
+        }
     }
     if (!existsSync(join(root, "tsconfig.json"))) writeFileSync(join(root, "tsconfig.json"), `${JSON.stringify(defaultTsConfig(), null, 4)}\n`, "utf8");
     const globalTypes = join(installPaths().root, "bin", "include-addon", "global.d.ts");

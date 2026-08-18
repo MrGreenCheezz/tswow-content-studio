@@ -277,7 +277,7 @@ function liveSearch(kind, text, limit) {
     if (!term) where = "1";
     else if (Number.isInteger(numeric) && numeric > 0) where = `t.${spec.key} = ${numeric} OR t.${spec.key} LIKE '${numeric}%'`;
     else where = `${spec.nameColumn} LIKE '%${term}%'${withLocale ? ` OR l.${spec.locale.name} LIKE '%${term}%'` : ""}`;
-    const rows = query(`SELECT ${spec.select}${localeSelect} FROM ${spec.table} t${join} WHERE ${where} ORDER BY t.${spec.key} LIMIT ${Math.min(limit, 200)}`);
+    const rows = query(`SELECT ${spec.select}${localeSelect} FROM ${spec.table} t${join} WHERE ${where} ORDER BY t.${spec.key} LIMIT ${Math.min(limit, 500)}`);
     return rows.map((row) => {
         const baseCount = spec.select.split(",").length;
         const localized = withLocale ? decode(row[baseCount] === "NULL" ? "" : row[baseCount]) : "";

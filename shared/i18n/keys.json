@@ -49,6 +49,13 @@
   ]
  },
  {
+  "key": " · остальные поля эффекта из tswow",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": " (без DBC)",
   "count": 1,
   "files": [
@@ -81,13 +88,6 @@
   "count": 1,
   "files": [
    "server/lookup.mjs"
-  ]
- },
- {
-  "key": " заготовки пакетов",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -161,26 +161,24 @@
   ]
  },
  {
-  "key": "— все события из FrameXML клиента —",
+  "key": "— выберите —",
+  "count": 1,
+  "files": [
+   "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "— выберите окно —",
   "count": 1,
   "files": [
    "web/designer.mjs"
   ]
  },
  {
-  "key": "— выберите —",
-  "count": 2,
-  "files": [
-   "web/blizzard-editor.mjs",
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "— выберите экран —",
-  "count": 2,
+  "count": 1,
   "files": [
-   "web/blizzard-editor.mjs",
-   "web/designer.mjs"
+   "web/blizzard-editor.mjs"
   ]
  },
  {
@@ -192,6 +190,13 @@
  },
  {
   "key": "— из модуля —",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "— не задана —",
   "count": 1,
   "files": [
    "web/forms.mjs"
@@ -213,13 +218,6 @@
   ]
  },
  {
-  "key": "— постоянное число —",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": ", файлов с ошибками разбора: {1}",
   "count": 1,
   "files": [
@@ -235,8 +233,9 @@
  },
  {
   "key": "…{1} из {2}",
-  "count": 1,
+  "count": 2,
   "files": [
+   "server/icons.mjs",
    "server/textures.mjs"
   ]
  },
@@ -294,6 +293,20 @@
   "count": 1,
   "files": [
    "server/codegen/creature.mjs"
+  ]
+ },
+ {
+  "key": "«{1}»: в экспертном режиме не заполнено ни одного поля data — объект будет пустой заготовкой выбранного типа.",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "«{1}»: выбрана новая ветка талантов. В окне талантов клиента ровно три кнопки вкладок: если у класса уже три ветки, четвёртая встретит игрока ошибкой «attempt to index local 'tab' (a nil value)» и окно не откроется. Либо выберите «добавить в существующую ветку», либо освободите место, удалив штатную.",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
   ]
  },
  {
@@ -385,6 +398,20 @@
   "count": 1,
   "files": [
    "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "«{1}»: не задан номер фокуса — рецепты профессии его не увидят.",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "«{1}»: не задана страница текста — по щелчку ничего не откроется.",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -563,6 +590,13 @@
   ]
  },
  {
+  "key": "«{1}»: у класса уже {2} ветки талантов ({3}), а клиент показывает три. Лишнюю ветку нужно убрать из модуля, который её создал, и пересобрать данные — иначе окно талантов останется сломанным.",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
+  ]
+ },
+ {
   "key": "«{1}»: у кнопки нет ни шаблона, ни текстуры — в игре её будет не видно (останется только текст).",
   "count": 1,
   "files": [
@@ -570,10 +604,24 @@
   ]
  },
  {
+  "key": "«{1}»: у ловушки не выбрано заклинание — она ничего не сделает.",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
   "key": "«{1}»: у рецепта нет реагентов — предмет будет создаваться бесплатно.",
   "count": 1,
   "files": [
    "server/codegen/profession.mjs"
+  ]
+ },
+ {
+  "key": "«{1}»: у ритуала не выбрано заклинание.",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -711,6 +759,13 @@
   ]
  },
  {
+  "key": "{1} вершин, {2} частей — поза привязки, без анимации.",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
+  ]
+ },
+ {
   "key": "{1} дн.",
   "count": 1,
   "files": [
@@ -751,6 +806,13 @@
   "count": 1,
   "files": [
    "server/sql.mjs"
+  ]
+ },
+ {
+  "key": "{1} очк.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -797,6 +859,48 @@
   ]
  },
  {
+  "key": "{1}: в этой клетке уже стоит другой талант.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "{1}: клетка занята штатным талантом{2} — поставьте свой в свободную.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "{1}: колонка вне сетки клиента (0…{2}) — вкладка талантов посыплется lua-ошибками.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "{1}: ряд вне сетки клиента (0…{2}) — вкладка талантов посыплется lua-ошибками.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "{1}: связь с предшественником клиент нарисовать не сможет — {2}.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "{1}: требует талант из клетки {2}:{3}, а там пусто — клиент не найдёт предшественника.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
   "key": "{1}: условия показа/оформления",
   "count": 1,
   "files": [
@@ -825,20 +929,6 @@
   ]
  },
  {
-  "key": "/cast Огненный шар",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
-  "key": "/say Горит!",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "/say привет",
   "count": 1,
   "files": [
@@ -853,10 +943,24 @@
   ]
  },
  {
+  "key": "← К дизайнеру",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
   "key": "← к окну",
   "count": 2,
   "files": [
    "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "← К форме",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
   ]
  },
  {
@@ -916,13 +1020,6 @@
   ]
  },
  {
-  "key": "+ добавить событие…",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "+ Добавить эффект",
   "count": 1,
   "files": [
@@ -938,6 +1035,13 @@
  },
  {
   "key": "+ Надетая вещь",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "+ Поле data",
   "count": 1,
   "files": [
    "web/forms.mjs"
@@ -1022,9 +1126,8 @@
  },
  {
   "key": "+ Условие",
-  "count": 2,
+  "count": 1,
   "files": [
-   "web/designer.mjs",
    "web/forms.mjs"
   ]
  },
@@ -1085,10 +1188,17 @@
   ]
  },
  {
-  "key": "🎁 Добавить стартовый набор…",
+  "key": "🎁 Набор…",
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "🔍 Разобрать окно…",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -1120,6 +1230,20 @@
   ]
  },
  {
+  "key": "🧩 Штатный элемент…",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "0 — дверь",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "0 — мгновенное.",
   "count": 1,
   "files": [
@@ -1134,10 +1258,24 @@
   ]
  },
  {
+  "key": "1 — кнопка",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "1 ч",
   "count": 2,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "10 — кликабельный (goober)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1148,10 +1286,38 @@
   ]
  },
  {
+  "key": "11 — транспорт",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "12 — зона урона",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "12 м",
   "count": 1,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "13 — камера",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "14 — точка появления карты",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1162,10 +1328,52 @@
   ]
  },
  {
+  "key": "15 — корабль (MO transport)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "16 — ритуал призыва",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "17 — почтовый ящик",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "18 — не используется",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "186 — горное дело, 182 — травничество, либо своя профессия из модуля.",
   "count": 1,
   "files": [
    "shared/recipes/classkit.mjs"
+  ]
+ },
+ {
+  "key": "19 — страж-пост",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "2 — объект с заданием",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1176,10 +1384,87 @@
   ]
  },
  {
+  "key": "20 — заклинатель",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "21 — камень встреч",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "22 — флагшток",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "23 — рыбное место",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "24 — сброшенный флаг",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "25 — мини-игра",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "26 — люк / лифт",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "27 — точка захвата",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "28 — генератор ауры",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "28 м",
   "count": 1,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "29 — сложность подземелья",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "3 — сундук",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1190,10 +1475,38 @@
   ]
  },
  {
+  "key": "30 — кресло парикмахера",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "3000 — тик раз в 3 секунды.",
   "count": 2,
   "files": [
    "shared/effect-help.mjs"
+  ]
+ },
+ {
+  "key": "31 — разрушаемое строение",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "32 — банк гильдии",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "33 — точка транспорта",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1226,10 +1539,24 @@
   ]
  },
  {
+  "key": "4 — обвязка (binder)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "45 м",
   "count": 1,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "5 — обычный объект (декорация)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1240,10 +1567,38 @@
   ]
  },
  {
+  "key": "6 — ловушка",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "7 — стул",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "8 — станок для рецептов (spell focus)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "8 м",
   "count": 1,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "9 — табличка с текстом",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -1774,7 +2129,7 @@
   ]
  },
  {
-  "key": "больше не перезаписывается: пишите поведение здесь, а макет правьте в дизайнере —",
+  "key": "больше не перезаписывается: пишите поведение здесь, а вид правьте в дизайнере —",
   "count": 1,
   "files": [
    "server/codegen/addon.mjs"
@@ -1820,6 +2175,13 @@
   "count": 1,
   "files": [
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Браузер не дал контекст WebGL",
+  "count": 1,
+  "files": [
+   "web/model3d.mjs"
   ]
  },
  {
@@ -1886,6 +2248,13 @@
   ]
  },
  {
+  "key": "В архивах клиента не нашлось ни одной иконки — проверьте путь к клиенту.",
+  "count": 1,
+  "files": [
+   "server/icons.mjs"
+  ]
+ },
+ {
   "key": "В выбранной точке на земле",
   "count": 1,
   "files": [
@@ -1897,13 +2266,6 @@
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
-  ]
- },
- {
-  "key": "В другой модуль…",
-  "count": 1,
-  "files": [
-   "web/app.mjs"
   ]
  },
  {
@@ -1942,6 +2304,13 @@
   ]
  },
  {
+  "key": "В инсталяции tswow нет bin/BLPConverter/blpconverter.exe — конвертировать нечем.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
   "key": "В инсталяции tswow нет bin/BLPConverter/blpconverter.exe.",
   "count": 2,
   "files": [
@@ -1954,6 +2323,20 @@
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "В каталоге иконок: {1}, с картинкой: {2}.",
+  "count": 1,
+  "files": [
+   "server/icons.mjs"
+  ]
+ },
+ {
+  "key": "В клиенте ровно три кнопки вкладок талантов. Четвёртая вкладка у класса ломает окно талантов lua-ошибкой, поэтому по умолчанию таланты добавляются в существующую ветку.",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
   ]
  },
  {
@@ -1982,13 +2365,6 @@
   "count": 1,
   "files": [
    "server/validate.mjs"
-  ]
- },
- {
-  "key": "В модуле: {1}",
-  "count": 1,
-  "files": [
-   "web/app.mjs"
   ]
  },
  {
@@ -2024,13 +2400,6 @@
   "count": 1,
   "files": [
    "shared/recipes/spell-describe.mjs"
-  ]
- },
- {
-  "key": "В файл логики попадут OnCustomPacket/CreateCustomPacket с этими опкодами; они должны быть уникальны на сервере.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -2261,6 +2630,34 @@
   ]
  },
  {
+  "key": "ветка",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
+  "key": "ветка {1}",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
+  ]
+ },
+ {
+  "key": "Ветка занимается целиком: штатные таланты убираем, дальше ставим свои",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
+  ]
+ },
+ {
+  "key": "Ветка класса (0 — первая, 1 — вторая, 2 — третья)",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
+  ]
+ },
+ {
   "key": "Вещи, которые персонаж получает уже надетыми при создании (для выбранных рас класса, оба пола). «Авто» — слот из самого предмета.",
   "count": 1,
   "files": [
@@ -2296,6 +2693,13 @@
   ]
  },
  {
+  "key": "Взяли из папок с ассетами модулей: {1}.",
+  "count": 1,
+  "files": [
+   "server/icons.mjs"
+  ]
+ },
+ {
   "key": "Взять внешность существа",
   "count": 1,
   "files": [
@@ -2303,17 +2707,17 @@
   ]
  },
  {
-  "key": "Взять за основу можно заклинание, предмет или существо ({1} — пока нет).",
+  "key": "Взять за основу можно заклинание, предмет, существо, объект или задание ({1} — пока нет).",
   "count": 1,
   "files": [
    "server/importer.mjs"
   ]
  },
  {
-  "key": "Взять из игры как черновик…",
+  "key": "Взять картинку",
   "count": 1,
   "files": [
-   "web/app.mjs"
+   "web/designer.mjs"
   ]
  },
  {
@@ -2335,6 +2739,13 @@
   "count": 1,
   "files": [
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Взять элемент",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -2365,13 +2776,6 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
-  ]
- },
- {
-  "key": "Виджет",
-  "count": 2,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -2929,7 +3333,7 @@
   ]
  },
  {
-  "key": "Все текстуры",
+  "key": "Все текстуры клиента",
   "count": 1,
   "files": [
    "web/designer.mjs"
@@ -2969,6 +3373,13 @@
   "count": 1,
   "files": [
    "server/catalog/index.mjs"
+  ]
+ },
+ {
+  "key": "Вставлен штатный элемент {1}",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -3032,6 +3443,13 @@
   "count": 1,
   "files": [
    "shared/recipes/world.mjs"
+  ]
+ },
+ {
+  "key": "Выберите окно: студия покажет, из чего оно собрано.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -3155,7 +3573,7 @@
  },
  {
   "key": "Выбрать",
-  "count": 11,
+  "count": 12,
   "files": [
    "web/forms.mjs",
    "web/generic.mjs"
@@ -3243,6 +3661,13 @@
   ]
  },
  {
+  "key": "выпадающий список",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Выпадающий список",
   "count": 1,
   "files": [
@@ -3297,6 +3722,13 @@
   "files": [
    "web/blizzard-editor.mjs",
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Высота сидения",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -3497,6 +3929,13 @@
   ]
  },
  {
+  "key": "Готовые наборы контента: несколько записей сразу",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
   "key": "Грудь",
   "count": 2,
   "files": [
@@ -3653,6 +4092,13 @@
   "files": [
    "web/pickers.mjs",
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Дальность действия, м",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -3854,10 +4300,9 @@
  },
  {
   "key": "Действие",
-  "count": 3,
+  "count": 1,
   "files": [
-   "web/blizzard-editor.mjs",
-   "web/designer.mjs"
+   "web/blizzard-editor.mjs"
   ]
  },
  {
@@ -3995,6 +4440,13 @@
   ]
  },
  {
+  "key": "Дерево читается из исходников FrameXML клиента: видно шаблоны, размеры и все картинки окна. «Взять элемент» вставит такой же элемент в ваш экран, «Взять картинку» — её текстуру.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Деревья талантов",
   "count": 2,
   "files": [
@@ -4053,6 +4505,13 @@
   ]
  },
  {
+  "key": "Дизайнер отвечает только за вид окна. Щелчки, события игры и обмен пакетами с сервером живут в файле логики addon/<id>.logic.ts: студия заводит там обработчик на каждый элемент и готовые заготовки событий и пакетов.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Длительность",
   "count": 2,
   "files": [
@@ -4100,6 +4559,13 @@
   "count": 1,
   "files": [
    "shared/recipes/item.mjs"
+  ]
+ },
+ {
+  "key": "Для приёмов разбойника и друида: прибавка за каждое очко серии.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -4167,6 +4633,27 @@
  },
  {
   "key": "Добавить",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Добавить в существующую ветку класса",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
+  ]
+ },
+ {
+  "key": "Добавить такой же элемент в свой экран",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Добавить эту картинку в свой экран",
   "count": 1,
   "files": [
    "web/designer.mjs"
@@ -4253,6 +4740,13 @@
   ]
  },
  {
+  "key": "Доля величины, доходящая до следующей цели: 0.7 — каждая следующая получает на 30% меньше.",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
+  ]
+ },
+ {
   "key": "Доп. панель: ячейка {1}",
   "count": 1,
   "files": [
@@ -4288,10 +4782,10 @@
   ]
  },
  {
-  "key": "Дополнительно всегда вызывается обработчик onClick_{1} из файла логики (если написан).",
+  "key": "Дополнительно",
   "count": 1,
   "files": [
-   "web/designer.mjs"
+   "web/forms.mjs"
   ]
  },
  {
@@ -4446,13 +4940,6 @@
   ]
  },
  {
-  "key": "Других экранов в модуле пока нет — создайте и сохраните их.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Дружелюбные всем",
   "count": 1,
   "files": [
@@ -4504,11 +4991,17 @@
  },
  {
   "key": "Дублировать",
-  "count": 3,
+  "count": 2,
   "files": [
-   "web/app.mjs",
    "web/blizzard-editor.mjs",
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Дублировать запись",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
   ]
  },
  {
@@ -4595,13 +5088,6 @@
   ]
  },
  {
-  "key": "если",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Если распакуете иконки клиента в PNG (имя файла — номер иконки), студия покажет их в выборе.",
   "count": 1,
   "files": [
@@ -4630,6 +5116,13 @@
   ]
  },
  {
+  "key": "Ещё {1} талантов не предложено: между ними и этим стоят другие, и клиент такую стрелку нарисовать не может.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Ещё и чинит вещи",
   "count": 1,
   "files": [
@@ -4655,6 +5148,13 @@
   "count": 1,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Ещё…",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
   ]
  },
  {
@@ -4720,13 +5220,6 @@
   "files": [
    "shared/labels.ru.mjs",
    "shared/recipes/creature.mjs"
-  ]
- },
- {
-  "key": "Живые данные",
-  "count": 2,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -4857,6 +5350,13 @@
   ]
  },
  {
+  "key": "Загрузить PNG…",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Загрузка студии…",
   "count": 1,
   "files": [
@@ -4865,7 +5365,7 @@
  },
  {
   "key": "Загрузка…",
-  "count": 6,
+  "count": 7,
   "files": [
    "web/app.mjs",
    "web/designer.mjs",
@@ -4881,8 +5381,9 @@
  },
  {
   "key": "Задание",
-  "count": 1,
+  "count": 2,
   "files": [
+   "server/importer.mjs",
    "server/lookup.mjs"
   ]
  },
@@ -4923,6 +5424,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
+  ]
+ },
+ {
+  "key": "Задержка перед первым срабатыванием, с",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -5030,6 +5538,13 @@
   ]
  },
  {
+  "key": "Заклинание при срабатывании",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Заклинание призыва транспорта и предмет-обучалка к нему.",
   "count": 1,
   "files": [
@@ -5037,10 +5552,18 @@
   ]
  },
  {
-  "key": "Заклинание таланта",
+  "key": "Заклинание ритуала",
   "count": 1,
   "files": [
-   "web/forms.mjs"
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Заклинание таланта",
+  "count": 3,
+  "files": [
+   "web/forms.mjs",
+   "web/talents.mjs"
   ]
  },
  {
@@ -5070,6 +5593,13 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Заклинание-триггер",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -5241,6 +5771,13 @@
   ]
  },
  {
+  "key": "Занять существующую ветку: своё имя, иконка и таланты вместо штатных",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
+  ]
+ },
+ {
   "key": "Заодно наносит урон",
   "count": 1,
   "files": [
@@ -5301,6 +5838,13 @@
   "count": 1,
   "files": [
    "server/project.mjs"
+  ]
+ },
+ {
+  "key": "Запись переименована: «{1}» → «{2}»",
+  "count": 2,
+  "files": [
+   "web/app.mjs"
   ]
  },
  {
@@ -5452,6 +5996,13 @@
   ]
  },
  {
+  "key": "Затухание по цепочке",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
+  ]
+ },
+ {
   "key": "Захват",
   "count": 1,
   "files": [
@@ -5528,6 +6079,13 @@
   "count": 1,
   "files": [
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Здесь все иконки клиента, а не только те, что уже используются в заклинаниях. Плитка с текстом вместо картинки — иконка ещё не распакована (или это своя иконка модуля): в игре она всё равно будет.",
+  "count": 1,
+  "files": [
+   "web/pickers.mjs"
   ]
  },
  {
@@ -5690,9 +6248,10 @@
  },
  {
   "key": "Значение",
-  "count": 2,
+  "count": 3,
   "files": [
    "web/designer.mjs",
+   "web/forms.mjs",
    "shared/field-labels.ru.mjs"
   ]
  },
@@ -5732,6 +6291,13 @@
   ]
  },
  {
+  "key": "Значение полосы задаётся из кода: ui.{1}.SetValue(…) в файле логики.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Значений нет",
   "count": 1,
   "files": [
@@ -5743,6 +6309,13 @@
   "count": 1,
   "files": [
    "server/codegen/spell.mjs"
+  ]
+ },
+ {
+  "key": "Значок курсора (Icon)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -6004,11 +6577,17 @@
   ]
  },
  {
-  "key": "Из клиента…",
-  "count": 3,
+  "key": "Из игры…",
+  "count": 1,
   "files": [
-   "web/blizzard-editor.mjs",
-   "web/designer.mjs"
+   "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Из клиента…",
+  "count": 2,
+  "files": [
+   "web/blizzard-editor.mjs"
   ]
  },
  {
@@ -6242,7 +6821,14 @@
   ]
  },
  {
-  "key": "Иконок к распаковке: {1} (уже есть: {2}).",
+  "key": "Иконок в каталоге: {1}, с картинкой: {2}, без картинки: {3}",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Иконок в клиенте: {1}; уже распаковано: {2}; к распаковке: {3}.",
   "count": 1,
   "files": [
    "server/icons.mjs"
@@ -6260,6 +6846,13 @@
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "или отдельным процессом: unpack.bat icons в папке студии.",
+  "count": 1,
+  "files": [
+   "web/pickers.mjs"
   ]
  },
  {
@@ -6396,6 +6989,20 @@
   ]
  },
  {
+  "key": "Имя записи на диске, файла логики и глобального окна. Правка этого поля переименовывает экран (запись переезжает), новый экран создаёт только кнопка «+ Новый экран».",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Имя записи на диске. Правка этого поля переименовывает набор правок, а новый создаёт только «+ Новый экран».",
+  "count": 1,
+  "files": [
+   "web/blizzard-editor.mjs"
+  ]
+ },
+ {
   "key": "имя игрока",
   "count": 1,
   "files": [
@@ -6428,13 +7035,6 @@
   "count": 1,
   "files": [
    "web/app.mjs"
-  ]
- },
- {
-  "key": "Имя файла логики и глобального окна.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -6582,6 +7182,13 @@
   ]
  },
  {
+  "key": "используйте те же самые в livescript модуля.",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Исследовать область карты",
   "count": 1,
   "files": [
@@ -6596,7 +7203,7 @@
   ]
  },
  {
-  "key": "История…",
+  "key": "История версий…",
   "count": 1,
   "files": [
    "web/app.mjs"
@@ -6670,6 +7277,13 @@
   "count": 1,
   "files": [
    "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Итог = базовая величина + 1…разброс. 0 — без разброса.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -6797,13 +7411,6 @@
   ]
  },
  {
-  "key": "Каждая строка — команда, как в макросе игры.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "каждые {1}",
   "count": 1,
   "files": [
@@ -6888,13 +7495,6 @@
   ]
  },
  {
-  "key": "Как в книге заклинаний, на языке клиента. Кнопка станет защищённой (SecureActionButton) — так клиент разрешает применять заклинания из аддонов.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "как есть",
   "count": 1,
   "files": [
@@ -6916,10 +7516,24 @@
   ]
  },
  {
+  "key": "Как портал чернокнижника: несколько игроков щёлкают по объекту, и срабатывает заклинание.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Как часто",
   "count": 1,
   "files": [
    "shared/recipes/world.mjs"
+  ]
+ },
+ {
+  "key": "Как часто срабатывает аура: 1000 — раз в секунду.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -6969,6 +7583,13 @@
   "count": 1,
   "files": [
    "shared/effect-help.mjs"
+  ]
+ },
+ {
+  "key": "Какое заклинание применит этот эффект — у типов, где это уместно.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -7094,6 +7715,20 @@
   ]
  },
  {
+  "key": "Камень встреч",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Камень встреч: для каких уровней работает",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Камень с бонусом к характеристике, который вставляется в гнездо предмета.",
   "count": 1,
   "files": [
@@ -7154,6 +7789,14 @@
   ]
  },
  {
+  "key": "картинка",
+  "count": 2,
+  "files": [
+   "web/designer.mjs",
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Картинка",
   "count": 3,
   "files": [
@@ -7169,7 +7812,28 @@
   ]
  },
  {
-  "key": "Картинки иконок не подключены — показаны только названия. Чтобы видеть изображения, ",
+  "key": "Картинка больше {1} МБ — уменьшите её.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
+  "key": "Картинка добавлена: {1}",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Картинки «{1}» в модуле нет.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
+  "key": "Картинки иконок не распакованы — показаны только названия. Распакуйте иконки клиента в настройках студии ",
   "count": 1,
   "files": [
    "web/pickers.mjs"
@@ -7351,6 +8015,13 @@
   ]
  },
  {
+  "key": "Клетка занята штатным талантом «{1}» — выберите свободную.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "клиент → сервер",
   "count": 1,
   "files": [
@@ -7358,10 +8029,10 @@
   ]
  },
  {
-  "key": "клиент→сервер",
+  "key": "Клиент такое дерево не покажет — будут lua-ошибки:",
   "count": 1,
   "files": [
-   "web/designer.mjs"
+   "web/talents.mjs"
   ]
  },
  {
@@ -7429,10 +8100,11 @@
  },
  {
   "key": "кнопка",
-  "count": 3,
+  "count": 4,
   "files": [
    "web/blizzard-editor.mjs",
-   "server/catalog/entities.mjs"
+   "server/catalog/entities.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -7548,6 +8220,13 @@
   ]
  },
  {
+  "key": "Кнопки, флажки, ползунки, вкладки, рамки — из FrameXML самого клиента",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Когда",
   "count": 1,
   "files": [
@@ -7603,6 +8282,13 @@
   "count": 1,
   "files": [
    "shared/recipes/quest.mjs"
+  ]
+ },
+ {
+  "key": "код {1}",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
   ]
  },
  {
@@ -7671,6 +8357,13 @@
   ]
  },
  {
+  "key": "колонка",
+  "count": 2,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Колонка (0–3)",
   "count": 1,
   "files": [
@@ -7727,16 +8420,17 @@
   ]
  },
  {
-  "key": "Конвертируем {1} файлов в PNG…",
+  "key": "Конвертер не сделал BLP: {1}",
   "count": 1,
   "files": [
-   "server/icons.mjs"
+   "server/assets.mjs"
   ]
  },
  {
   "key": "Конвертируем {1} BLP в PNG…",
-  "count": 1,
+  "count": 2,
   "files": [
+   "server/icons.mjs",
    "server/textures.mjs"
   ]
  },
@@ -7846,10 +8540,24 @@
   ]
  },
  {
+  "key": "Косяк рыбы на воде: ловится удочкой и через несколько уловов исчезает.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Коэффициент",
   "count": 1,
   "files": [
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Коэффициент силы заклинаний",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
   ]
  },
  {
@@ -7960,6 +8668,13 @@
   ]
  },
  {
+  "key": "Крупный объект (видно издалека)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Крупный светлый (16)",
   "count": 1,
   "files": [
@@ -7999,6 +8714,13 @@
   "count": 1,
   "files": [
    "server/codegen/item.mjs"
+  ]
+ },
+ {
+  "key": "Куда положить таланты",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
   ]
  },
  {
@@ -8100,13 +8822,6 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
-  ]
- },
- {
-  "key": "Лечебное зелье",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -8256,6 +8971,20 @@
   ]
  },
  {
+  "key": "Ловушка",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Ловушка: срабатывает сама, когда игрок оказывается рядом",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Логика экрана «{1}». Этот файл создан студией ОДИН РАЗ и",
   "count": 1,
   "files": [
@@ -8309,6 +9038,13 @@
   "count": 1,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Любой тип объекта tswow и все 24 служебных поля data вручную — как в gameobject_template.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -8413,9 +9149,10 @@
  },
  {
   "key": "Максимальный уровень",
-  "count": 1,
+  "count": 2,
   "files": [
-   "shared/field-labels.ru.mjs"
+   "shared/field-labels.ru.mjs",
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -8473,6 +9210,13 @@
   "count": 1,
   "files": [
    "shared/recipes/item.mjs"
+  ]
+ },
+ {
+  "key": "Максимум уловов",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -8711,6 +9455,20 @@
   "count": 1,
   "files": [
    "web/generic.mjs"
+  ]
+ },
+ {
+  "key": "между ними в колонке стоит талант (ряд {1})",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "между ними в ряду стоит талант (колонка {1})",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
   ]
  },
  {
@@ -9023,6 +9781,13 @@
   ]
  },
  {
+  "key": "Место: ряд {1}, колонка {2}. Откроется после {3} очков в дереве.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Месяц начала",
   "count": 1,
   "files": [
@@ -9109,8 +9874,9 @@
  },
  {
   "key": "Механика",
-  "count": 2,
+  "count": 3,
   "files": [
+   "web/forms.mjs",
    "web/pickers.mjs",
    "shared/field-labels.ru.mjs"
   ]
@@ -9334,9 +10100,10 @@
  },
  {
   "key": "Минимальный уровень",
-  "count": 1,
+  "count": 2,
   "files": [
-   "shared/field-labels.ru.mjs"
+   "shared/field-labels.ru.mjs",
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -9352,6 +10119,13 @@
   "files": [
    "web/designer.mjs",
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Минимум уловов",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -9447,10 +10221,24 @@
   ]
  },
  {
+  "key": "Множитель эффекта",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
+  ]
+ },
+ {
   "key": "Модели",
   "count": 1,
   "files": [
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "модель",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -9468,6 +10256,20 @@
   ]
  },
  {
+  "key": "Модель для этого внешнего вида не нашлась.",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
+  ]
+ },
+ {
+  "key": "Модель не удалось разобрать — показаны только её текстуры.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
   "key": "модель обновляется при показе",
   "count": 1,
   "files": [
@@ -9479,6 +10281,13 @@
   "count": 1,
   "files": [
    "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Модель от основы (внешний вид №{1}) — свой не выбран.",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
   ]
  },
  {
@@ -9521,6 +10330,13 @@
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Модули экранов. Обращение к ним обязательно: иначе tstl выбросит импорты как неиспользуемые.",
+  "count": 1,
+  "files": [
+   "server/addon.mjs"
   ]
  },
  {
@@ -9644,10 +10460,24 @@
   ]
  },
  {
+  "key": "Можно читать верхом",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Мои записи (этот модуль)",
   "count": 1,
   "files": [
    "web/pickers.mjs"
+  ]
+ },
+ {
+  "key": "Мои картинки",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -9760,6 +10590,13 @@
   "count": 1,
   "files": [
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "На объект можно сесть: стулья таверны, скамейки, троны.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -9879,6 +10716,13 @@
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
+  ]
+ },
+ {
+  "key": "Наведите на строку — покажем модель.",
+  "count": 1,
+  "files": [
+   "web/pickers.mjs"
   ]
  },
  {
@@ -10021,9 +10865,10 @@
  },
  {
   "key": "надпись",
-  "count": 2,
+  "count": 3,
   "files": [
-   "web/blizzard-editor.mjs"
+   "web/blizzard-editor.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -10037,7 +10882,7 @@
  },
  {
   "key": "Надпись на полосе применения",
-  "count": 1,
+  "count": 2,
   "files": [
    "shared/recipes/gameobject.mjs"
   ]
@@ -10108,13 +10953,6 @@
   ]
  },
  {
-  "key": "Название заклинания",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Название зоны при входе",
   "count": 1,
   "files": [
@@ -10143,24 +10981,10 @@
   ]
  },
  {
-  "key": "название как в игре",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Название набора правок",
   "count": 1,
   "files": [
    "web/blizzard-editor.mjs"
-  ]
- },
- {
-  "key": "Название предмета",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -10217,6 +11041,13 @@
   "count": 1,
   "files": [
    "shared/recipes/profession.mjs"
+  ]
+ },
+ {
+  "key": "Наковальня, котёл, алтарь: рядом с ним становятся доступны рецепты профессии.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -10593,10 +11424,11 @@
  },
  {
   "key": "не выбрано",
-  "count": 8,
+  "count": 11,
   "files": [
    "web/forms.mjs",
-   "web/pickers.mjs"
+   "web/pickers.mjs",
+   "web/talents.mjs"
   ]
  },
  {
@@ -10798,6 +11630,20 @@
   ]
  },
  {
+  "key": "Не разобрал имя картинки: оставьте латиницу, цифры, дефис или подчёркивание.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
+  "key": "Не разобрал имя картинки.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
   "key": "Не рассеивается",
   "count": 1,
   "files": [
@@ -10806,8 +11652,9 @@
  },
  {
   "key": "Не сконвертировалось: {1} (битые BLP — пропущены).",
-  "count": 1,
+  "count": 2,
   "files": [
+   "server/icons.mjs",
    "server/textures.mjs"
   ]
  },
@@ -11296,10 +12143,24 @@
   ]
  },
  {
+  "key": "ничего не требует",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Новая величина",
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Новая вкладка талантов класса.",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
   ]
  },
  {
@@ -11439,13 +12300,6 @@
   ]
  },
  {
-  "key": "Номер вкладки (0, 1, 2)",
-  "count": 1,
-  "files": [
-   "shared/recipes/classkit.mjs"
-  ]
- },
- {
   "key": "Номер группы вариантов (item_enchantment_template.entry): свой диапазон выше базовых 1–9000, чтобы не смешаться с группами TDB",
   "count": 1,
   "files": [
@@ -11467,6 +12321,13 @@
   ]
  },
  {
+  "key": "Номер зоны (0 — любая)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Номер навыка (SkillLine)",
   "count": 2,
   "files": [
@@ -11482,6 +12343,13 @@
   ]
  },
  {
+  "key": "Номер поля (0…23)",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": "номер появится при сборке",
   "count": 1,
   "files": [
@@ -11493,6 +12361,20 @@
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
+  ]
+ },
+ {
+  "key": "Номер страницы текста (PageText)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Номер фокуса (SpellFocusObject)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -11581,6 +12463,13 @@
   ]
  },
  {
+  "key": "Нужен файл PNG: другие форматы клиент не примет.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
   "key": "Нужна кнопке с шаблоном-панелью; у микрокнопки подписи не бывает.",
   "count": 1,
   "files": [
@@ -11613,6 +12502,13 @@
   "count": 1,
   "files": [
    "shared/recipes/achievement.mjs"
+  ]
+ },
+ {
+  "key": "оба пути к предшественнику перекрыты другими талантами",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
   ]
  },
  {
@@ -11690,17 +12586,17 @@
   ]
  },
  {
+  "key": "область прокрутки",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Облик (форма)",
   "count": 1,
   "files": [
    "shared/labels.ru.mjs"
-  ]
- },
- {
-  "key": "Обмен с сервером",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -11851,6 +12747,13 @@
   ]
  },
  {
+  "key": "Объект",
+  "count": 1,
+  "files": [
+   "server/importer.mjs"
+  ]
+ },
+ {
   "key": "Объект с заданием",
   "count": 1,
   "files": [
@@ -11956,6 +12859,13 @@
   ]
  },
  {
+  "key": "Обычный почтовый ящик: открывает почту.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Оглушает цель на $d.",
   "count": 1,
   "files": [
@@ -11986,10 +12896,9 @@
  },
  {
   "key": "Огненный шар",
-  "count": 2,
+  "count": 1,
   "files": [
-   "web/blizzard-hints.mjs",
-   "web/designer.mjs"
+   "web/blizzard-hints.mjs"
   ]
  },
  {
@@ -12086,9 +12995,10 @@
  },
  {
   "key": "окно",
-  "count": 1,
+  "count": 2,
   "files": [
-   "web/designer.mjs"
+   "web/designer.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -12096,6 +13006,13 @@
   "count": 3,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "окно закрылось",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -12124,13 +13041,6 @@
   "count": 2,
   "files": [
    "shared/ui-model.mjs"
-  ]
- },
- {
-  "key": "Окно подпишется на эти события; в файле логики появится обработчик onEvent(ui, event, ...args).",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -12223,21 +13133,14 @@
   ]
  },
  {
-  "key": "Опкод (0 — из настроек экрана)",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
-  "key": "опкод сервер→клиент",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Опкоды должны быть уникальны на весь сервер (см. shared/*Messages.ts других модулей).",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "Опкоды должны быть уникальны на весь сервер: выберите свободные числа и",
   "count": 1,
   "files": [
    "server/codegen/addon.mjs"
@@ -12371,6 +13274,13 @@
   ]
  },
  {
+  "key": "Остаётся после срабатывания",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Остальные",
   "count": 1,
   "files": [
@@ -12382,6 +13292,13 @@
   "count": 1,
   "files": [
    "server/codegen/world.mjs"
+  ]
+ },
+ {
+  "key": "Остальные действия с записью",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
   ]
  },
  {
@@ -12410,6 +13327,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
+  ]
+ },
+ {
+  "key": "От него зависят талантов: {1}",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -12446,6 +13370,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
+  ]
+ },
+ {
+  "key": "Ответ сервера: поля читаются в том же порядке, в каком их пишет livescript.",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -12873,7 +13804,7 @@
  },
  {
   "key": "Очистить",
-  "count": 5,
+  "count": 6,
   "files": [
    "web/designer.mjs",
    "web/forms.mjs"
@@ -13274,7 +14205,7 @@
  },
  {
   "key": "Перезарядка, с",
-  "count": 3,
+  "count": 4,
   "files": [
    "web/forms.mjs",
    "shared/recipes/gameobject.mjs",
@@ -13293,6 +14224,13 @@
   "count": 1,
   "files": [
    "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "Переключение обрабатывается в файле логики: onCheck_{1}(ui).",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -13384,6 +14322,13 @@
   "count": 1,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Период ауры, мс",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
   ]
  },
  {
@@ -13534,13 +14479,6 @@
   "files": [
    "web/forms.mjs",
    "shared/recipes/item.mjs"
-  ]
- },
- {
-  "key": "Плитка с текстом вместо картинки — у этой иконки нет PNG (свои иконки модулей или ещё не распакованные): в игре она всё равно будет.",
-  "count": 1,
-  "files": [
-   "web/pickers.mjs"
   ]
  },
  {
@@ -13702,8 +14640,9 @@
  },
  {
   "key": "Поведение",
-  "count": 1,
+  "count": 2,
   "files": [
+   "web/designer.mjs",
    "shared/recipes/creature.mjs"
   ]
  },
@@ -14209,6 +15148,20 @@
   ]
  },
  {
+  "key": "Пока предшественник не изучен, талант в игре закрыт.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
+  "key": "Пока пусто. Возьмите PNG со сторонами 64, 128, 256… — клиент понимает только такие размеры.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Пока пусто. Нажмите «Новое», чтобы создать первый объект.",
   "count": 1,
   "files": [
@@ -14216,8 +15169,15 @@
   ]
  },
  {
-  "key": "Показано {1} из {2}",
+  "key": "Показано {1} — найдено больше",
   "count": 1,
+  "files": [
+   "web/pickers.mjs"
+  ]
+ },
+ {
+  "key": "Показано {1} из {2}",
+  "count": 2,
   "files": [
    "web/pickers.mjs"
   ]
@@ -14237,6 +15197,13 @@
   ]
  },
  {
+  "key": "Показать ещё",
+  "count": 2,
+  "files": [
+   "web/pickers.mjs"
+  ]
+ },
+ {
   "key": "Показать карточку заклинания",
   "count": 1,
   "files": [
@@ -14248,6 +15215,13 @@
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Показать модель не удалось",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
   ]
  },
  {
@@ -14315,13 +15289,6 @@
   ]
  },
  {
-  "key": "Показывать/прятать виджет по флажку",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Покормить питомца",
   "count": 1,
   "files": [
@@ -14337,9 +15304,10 @@
  },
  {
   "key": "поле ввода",
-  "count": 1,
+  "count": 2,
   "files": [
-   "web/blizzard-editor.mjs"
+   "web/blizzard-editor.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -14372,9 +15340,10 @@
  },
  {
   "key": "ползунок",
-  "count": 1,
+  "count": 2,
   "files": [
-   "web/blizzard-editor.mjs"
+   "web/blizzard-editor.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -14442,9 +15411,10 @@
  },
  {
   "key": "полоса",
-  "count": 1,
+  "count": 2,
   "files": [
-   "web/blizzard-editor.mjs"
+   "web/blizzard-editor.mjs",
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -14453,13 +15423,6 @@
   "files": [
    "web/blizzard-editor.mjs",
    "shared/ui-model.mjs"
-  ]
- },
- {
-  "key": "Полоса будет обновляться сама по событиям игры — код обновления студия напишет.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -14729,6 +15692,13 @@
   ]
  },
  {
+  "key": "Посмотреть, из чего собрано штатное окно игры",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Посох",
   "count": 1,
   "files": [
@@ -14778,13 +15748,6 @@
   ]
  },
  {
-  "key": "Постоянное число",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Постоянные ауры",
   "count": 1,
   "files": [
@@ -14810,6 +15773,14 @@
   "count": 1,
   "files": [
    "shared/recipes/spell-describe.mjs"
+  ]
+ },
+ {
+  "key": "Постройка из {1} частей — показаны первые {2}.",
+  "count": 2,
+  "files": [
+   "web/modelview.mjs",
+   "server/wmo.mjs"
   ]
  },
  {
@@ -14846,6 +15817,13 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Почтовый ящик",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -15148,6 +16126,20 @@
   ]
  },
  {
+  "key": "предшественник должен стоять выше по дереву",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "предшественника нет в дереве",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
   "key": "Предыдущее задание",
   "count": 1,
   "files": [
@@ -15159,13 +16151,6 @@
   "count": 1,
   "files": [
    "shared/recipes/quest.mjs"
-  ]
- },
- {
-  "key": "Предыдущие сохранённые версии",
-  "count": 1,
-  "files": [
-   "web/app.mjs"
   ]
  },
  {
@@ -15595,6 +16580,20 @@
   ]
  },
  {
+  "key": "Прирост за очко серии",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Прирост за уровень",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": "Притворная смерть: существа теряют цель.",
   "count": 1,
   "files": [
@@ -15644,7 +16643,7 @@
   ]
  },
  {
-  "key": "Проверить аддон",
+  "key": "Проверить аддон (tsc)",
   "count": 1,
   "files": [
    "web/app.mjs"
@@ -15698,6 +16697,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell-describe.mjs"
+  ]
+ },
+ {
+  "key": "программа не связалась",
+  "count": 1,
+  "files": [
+   "web/model3d.mjs"
   ]
  },
  {
@@ -16131,6 +17137,13 @@
   ]
  },
  {
+  "key": "Пустая клетка: ряд {1}, колонка {2}",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "пустой модуль",
   "count": 1,
   "files": [
@@ -16152,7 +17165,14 @@
   ]
  },
  {
-  "key": "Пути — как в клиенте, без расширения. Свои картинки: положите BLP в modules/<модуль>/assets/Interface/… и укажите такой же путь.",
+  "key": "Пустых BLP: {1} — пропускаем.",
+  "count": 1,
+  "files": [
+   "server/icons.mjs"
+  ]
+ },
+ {
+  "key": "Пути — как в клиенте, без расширения. Свою картинку студия сама переведёт в BLP и положит в assets модуля: в игре она появится после build addon и перезапуска клиента.",
   "count": 1,
   "files": [
    "web/designer.mjs"
@@ -16222,6 +17242,20 @@
   ]
  },
  {
+  "key": "Радиус срабатывания, м",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Радиус, в котором должен упасть поплавок, м",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Радиус, м",
   "count": 4,
   "files": [
@@ -16277,6 +17311,20 @@
  },
  {
   "key": "Разбойник: Скрытность",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Разбор штатного окна",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Разброс величины",
   "count": 1,
   "files": [
    "web/forms.mjs"
@@ -16459,6 +17507,13 @@
   ]
  },
  {
+  "key": "рамка",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Рамка диалога",
   "count": 1,
   "files": [
@@ -16503,6 +17558,13 @@
   ]
  },
  {
+  "key": "ранг(ов)",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Ранги",
   "count": 1,
   "files": [
@@ -16514,6 +17576,20 @@
   "count": 1,
   "files": [
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Рангов (1–5)",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
+  "key": "Рангов в нём",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -16587,6 +17663,13 @@
   "count": 1,
   "files": [
    "server/framexml.mjs"
+  ]
+ },
+ {
+  "key": "Распаковываем {1} BLP из архивов…",
+  "count": 1,
+  "files": [
+   "server/icons.mjs"
   ]
  },
  {
@@ -17099,6 +18182,13 @@
   ]
  },
  {
+  "key": "Рецепт: камень встреч",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Рецепт: кликабельный объект",
   "count": 1,
   "files": [
@@ -17124,6 +18214,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell.mjs"
+  ]
+ },
+ {
+  "key": "Рецепт: ловушка",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -17218,6 +18315,13 @@
   ]
  },
  {
+  "key": "Рецепт: почтовый ящик",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Рецепт: превращение",
   "count": 1,
   "files": [
@@ -17260,6 +18364,20 @@
   ]
  },
  {
+  "key": "Рецепт: ритуал призыва",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Рецепт: рыбное место",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Рецепт: рывок к цели",
   "count": 1,
   "files": [
@@ -17281,7 +18399,28 @@
   ]
  },
  {
+  "key": "Рецепт: станок для профессии",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Рецепт: стул",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Рецепт: сундук с добычей",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Рецепт: табличка с текстом",
   "count": 1,
   "files": [
    "shared/recipes/gameobject.mjs"
@@ -17376,6 +18515,20 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Ритуал призыва",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Ритуал: сколько игроков должно щёлкнуть и что сработает",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -17548,6 +18701,20 @@
   ]
  },
  {
+  "key": "Рыбное место",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Рыбное место: радиус заброса и сколько раз с него можно поймать",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Рывок",
   "count": 1,
   "files": [
@@ -17605,6 +18772,13 @@
   ]
  },
  {
+  "key": "ряд",
+  "count": 2,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Ряд (0–10)",
   "count": 1,
   "files": [
@@ -17612,10 +18786,24 @@
   ]
  },
  {
+  "key": "ряд {1}, колонка {2}",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
   "key": "Ряд из 5 ячеек предметов",
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
+  ]
+ },
+ {
+  "key": "Ряды сверху вниз, колонки слева направо — как во вкладке талантов игры. Пустая клетка — поставить талант, плитку можно перетащить, стрелка показывает, что от чего зависит.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -17630,6 +18818,13 @@
   "count": 1,
   "files": [
    "shared/recipes/spell-describe.mjs"
+  ]
+ },
+ {
+  "key": "с начала",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -17746,6 +18941,13 @@
   ]
  },
  {
+  "key": "Свет от камеры плюс подсветка снизу, чтобы модель не была плоским силуэтом",
+  "count": 1,
+  "files": [
+   "web/model3d.mjs"
+  ]
+ },
+ {
   "key": "Светлый (белый, 12)",
   "count": 1,
   "files": [
@@ -17771,6 +18973,13 @@
   "count": 1,
   "files": [
    "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "Свои картинки появляются у модуля — откройте экран внутри модуля.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -17806,13 +19015,6 @@
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
-  ]
- },
- {
-  "key": "Свой код (onCheck_… в файле логики)",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -17962,6 +19164,13 @@
   "count": 1,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Сеткой",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -18227,6 +19436,13 @@
   ]
  },
  {
+  "key": "Сколько добавляется к величине за каждый уровень заклинания.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": "Сколько дополнительных ударов.",
   "count": 1,
   "files": [
@@ -18245,6 +19461,13 @@
   "count": 1,
   "files": [
    "shared/effect-help.mjs"
+  ]
+ },
+ {
+  "key": "Сколько мест",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -18304,6 +19527,13 @@
   ]
  },
  {
+  "key": "Сколько силы заклинаний или атаки добавляется к величине: 0.5 — половина.",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
+  ]
+ },
+ {
   "key": "Сколько ступеней",
   "count": 1,
   "files": [
@@ -18332,10 +19562,24 @@
   ]
  },
  {
+  "key": "Сколько участников нужно",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Сколько фракций",
   "count": 1,
   "files": [
    "shared/recipes/achievement.mjs"
+  ]
+ },
+ {
+  "key": "Сколько целей заденет эффект после первой — как у цепной молнии. 0 — только основная цель.",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
   ]
  },
  {
@@ -18388,14 +19632,14 @@
   ]
  },
  {
-  "key": "Скопировать запись",
+  "key": "Скопировать в другой модуль…",
   "count": 1,
   "files": [
    "web/app.mjs"
   ]
  },
  {
-  "key": "Скопировать запись в другой модуль",
+  "key": "Скопировать запись",
   "count": 1,
   "files": [
    "web/app.mjs"
@@ -18595,6 +19839,13 @@
   ]
  },
  {
+  "key": "Скрыта, пока не сработает",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Скрытность",
   "count": 1,
   "files": [
@@ -18751,10 +20002,24 @@
   ]
  },
  {
+  "key": "Служебные поля data0…data23",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Служебный (dummy)",
   "count": 1,
   "files": [
    "shared/labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Служебный множитель: у разных эффектов означает своё (шаг усиления, длительность на очко и т.п.).",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
   ]
  },
  {
@@ -18844,6 +20109,20 @@
   ]
  },
  {
+  "key": "Смысл полей зависит от типа объекта: у сундука это время наполнения и уровень, у двери — стартовое состояние, у ловушки — заклинание и радиус. Незаполненные поля остаются нулями.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "снаружи — как поля экрана:",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Снаряды заклинаний",
   "count": 1,
   "files": [
@@ -18859,6 +20138,13 @@
  },
  {
   "key": "Сначала укажите название",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Сначала укажите название экрана — без него запись не сохранить, и в сборку попадёт прежняя версия",
   "count": 1,
   "files": [
    "web/app.mjs"
@@ -18963,6 +20249,13 @@
   ]
  },
  {
+  "key": "Собирает группу к подземелью: работает для персонажей в заданном диапазоне уровней.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Собрано шкур: 2/5",
   "count": 1,
   "files": [
@@ -19024,13 +20317,6 @@
   "count": 1,
   "files": [
    "server/codegen/addon.mjs"
-  ]
- },
- {
-  "key": "События игры",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -19143,6 +20429,13 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Создать новую ветку (только если у класса меньше трёх)",
+  "count": 1,
+  "files": [
+   "shared/recipes/classkit.mjs"
   ]
  },
  {
@@ -19371,6 +20664,13 @@
   ]
  },
  {
+  "key": "Списком",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Список «{1}» пока не поддерживается конструктором — строки пропущены.",
   "count": 1,
   "files": [
@@ -19378,7 +20678,7 @@
   ]
  },
  {
-  "key": "Список берётся из DBC выбранного датасета — в нём уже видны и ваши собственные заклинания.",
+  "key": "Список берётся из DBC выбранного датасета — в нём уже видны и ваши собственные заклинания. Искать можно по русскому и английскому названию или по номеру.",
   "count": 1,
   "files": [
    "web/pickers.mjs"
@@ -19483,6 +20783,13 @@
   ]
  },
  {
+  "key": "Срабатывает сама, когда игрок подходит: урон, замедление, что угодно заклинанием.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Срабатывает: {1}",
   "count": 1,
   "files": [
@@ -19494,6 +20801,13 @@
   "count": 1,
   "files": [
    "shared/recipes/world.mjs"
+  ]
+ },
+ {
+  "key": "Ссылка обязательна: неиспользуемый импорт tstl просто выбросит.",
+  "count": 1,
+  "files": [
+   "server/addon.mjs"
   ]
  },
  {
@@ -19571,6 +20885,20 @@
   "count": 1,
   "files": [
    "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Станок для рецептов: рядом с ним профессия видит свои рецепты",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Станок или алтарь для рецептов",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -19736,6 +21064,13 @@
   ]
  },
  {
+  "key": "Стороны картинки {1}×{2} — не степень двойки. Клиент такие текстуры показывает криво: приведите к 64, 128, 256, 512…",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
   "key": "Страж (сражается за заклинателя)",
   "count": 1,
   "files": [
@@ -19754,6 +21089,13 @@
   "count": 1,
   "files": [
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Страницы задаются в базе page_text; 0 — без текста.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -19844,10 +21186,17 @@
   ]
  },
  {
-  "key": "Студия прочитает архивы клиента и сложит PNG в свою папку icons/. Это занимает несколько минут и делается один раз.",
+  "key": "Студия прочитает архивы клиента и сложит PNG всех иконок в свою папку icons/. Это занимает пару минут и делается один раз; повторный запуск только докачивает недостающее. То же самое без студии: unpack.bat icons в её папке.",
   "count": 1,
   "files": [
    "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Студия сделает BLP и положит его в {1}",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -19855,6 +21204,20 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Стул или скамья",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Стул: сколько мест и на какой высоте сидит персонаж",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -20038,6 +21401,13 @@
   ]
  },
  {
+  "key": "Существующая ветка талантов класса: клиент показывает ровно три, новую добавлять нельзя.",
+  "count": 1,
+  "files": [
+   "server/codegen/classkit.mjs"
+  ]
+ },
+ {
   "key": "Существующие строки удаляем: улов задаётся заново",
   "count": 1,
   "files": [
@@ -20066,10 +21436,38 @@
   ]
  },
  {
+  "key": "Сырая вторая служебная величина эффекта.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Сырая служебная величина. Заполняйте, только если у эффекта нет своего поля выше — она его перезапишет.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": "Таблица рыбалки зоны {1}: номер таблицы = номер зоны (AreaTable)",
   "count": 1,
   "files": [
    "server/codegen/world.mjs"
+  ]
+ },
+ {
+  "key": "Табличка с текстом",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Табличка: страница текста из page_text",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -20088,6 +21486,27 @@
   ]
  },
  {
+  "key": "Такого внешнего вида нет в списке моделей вещей.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
+  "key": "Такого внешнего вида нет в списке моделей объектов.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
+  "key": "Такого внешнего вида нет в списке моделей существ.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
   "key": "талант",
   "count": 1,
   "files": [
@@ -20095,10 +21514,31 @@
   ]
  },
  {
+  "key": "талант не может требовать сам себя",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
   "key": "Талант: ряд {1}, колонка {2}, рангов {3}",
   "count": 1,
   "files": [
    "server/codegen/classkit.mjs"
+  ]
+ },
+ {
+  "key": "талантов в ветке {1} (своих {2}), а клиент показывает не больше {3} — лишние он встретит сообщением об ошибке.",
+  "count": 1,
+  "files": [
+   "shared/talents.mjs"
+  ]
+ },
+ {
+  "key": "Талантов: {1}",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -20150,13 +21590,6 @@
   ]
  },
  {
-  "key": "Текст будет показывать значение из игры и обновляться сам.",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Текст в подсказке заклинания.",
   "count": 1,
   "files": [
@@ -20172,9 +21605,15 @@
  },
  {
   "key": "Текст макроса",
-  "count": 2,
+  "count": 1,
   "files": [
-   "web/blizzard-editor.mjs",
+   "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "Текст меняется из кода: ui.{1}.SetText(\"…\") в файле логики.",
+  "count": 1,
+  "files": [
    "web/designer.mjs"
   ]
  },
@@ -20221,13 +21660,6 @@
   ]
  },
  {
-  "key": "Текст сообщения",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Текст штатным шрифтом клиента поверх окна.",
   "count": 1,
   "files": [
@@ -20243,16 +21675,9 @@
  },
  {
   "key": "Текстура",
-  "count": 2,
+  "count": 3,
   "files": [
    "web/blizzard-editor.mjs",
-   "web/designer.mjs"
-  ]
- },
- {
-  "key": "Текстура из клиента",
-  "count": 1,
-  "files": [
    "web/designer.mjs"
   ]
  },
@@ -20296,6 +21721,13 @@
   ]
  },
  {
+  "key": "Текстура…",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
   "key": "Текстура/надпись прячется, а её Show() перехватывается — код Blizzard не вернёт её.",
   "count": 1,
   "files": [
@@ -20328,6 +21760,13 @@
   "count": 1,
   "files": [
    "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "Текстуры модели распаковать не удалось — показано только имя файла.",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
   ]
  },
  {
@@ -20423,6 +21862,13 @@
   ]
  },
  {
+  "key": "Тип объекта",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Тип рассеивания",
   "count": 2,
   "files": [
@@ -20509,13 +21955,6 @@
   ]
  },
  {
-  "key": "то",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "То, чего в клиенте нет: своя кнопка в микроменю, свой кусок задника, надпись. Студия создаст их кодом внутри этого окна — они не пропадут после того, как Blizzard перерисует своё.",
   "count": 1,
   "files": [
@@ -20598,6 +22037,13 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Только для того, кто поставил",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -20693,10 +22139,24 @@
   ]
  },
  {
+  "key": "Тот же номер, что стоит у рецептов профессии в поле «требуемый станок». 1 — наковальня, 3 — алхимический стол.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
   "key": "Тот же опкод должен слушать livescript модуля.",
   "count": 1,
   "files": [
    "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "Тот же список числами: точная правка рядов и колонок",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -20987,6 +22447,13 @@
   ]
  },
  {
+  "key": "Требует талант",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "тренер",
   "count": 1,
   "files": [
@@ -21052,6 +22519,20 @@
   ]
  },
  {
+  "key": "Тяните мышью, чтобы повернуть; колесо — приблизить",
+  "count": 1,
+  "files": [
+   "web/modelview.mjs"
+  ]
+ },
+ {
+  "key": "У выбранной основы модель не записана.",
+  "count": 1,
+  "files": [
+   "server/main.mjs"
+  ]
+ },
+ {
   "key": "У заклинания до трёх эффектов (1, 2, 3). Можно поменять только число — например, урон или процент — ",
   "count": 1,
   "files": [
@@ -21091,6 +22572,20 @@
   "count": 1,
   "files": [
    "server/codegen/world.mjs"
+  ]
+ },
+ {
+  "key": "У этой вещи нет своей модели — броня надевается на персонажа кусками текстуры, так что в игре её видно только надетой.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
+  "key": "У этой записи модель не указана.",
+  "count": 1,
+  "files": [
+   "web/pickers.mjs"
   ]
  },
  {
@@ -21147,6 +22642,13 @@
   "count": 1,
   "files": [
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Убрать талант",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -21215,12 +22717,26 @@
  },
  {
   "key": "Удалить",
-  "count": 11,
+  "count": 10,
   "files": [
    "web/app.mjs",
    "web/blizzard-editor.mjs",
    "web/designer.mjs",
    "web/forms.mjs"
+  ]
+ },
+ {
+  "key": "Удалить запись",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Удалить картинку из модуля",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -21273,13 +22789,6 @@
   ]
  },
  {
-  "key": "укажите в настройках папку с распакованными PNG (имя файла — номер иконки) или распакуйте иконки клиента там же.",
-  "count": 1,
-  "files": [
-   "web/pickers.mjs"
-  ]
- },
- {
   "key": "Укажите номер изменяемой записи",
   "count": 1,
   "files": [
@@ -21293,6 +22802,13 @@
    "server/framexml.mjs",
    "server/icons.mjs",
    "server/textures.mjs"
+  ]
+ },
+ {
+  "key": "Указатель, надгробие, книга на подставке: по щелчку открывается страница текста.",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -21431,6 +22947,13 @@
   "count": 1,
   "files": [
    "shared/field-labels.ru.mjs"
+  ]
+ },
+ {
+  "key": "Уровень ловушки",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -21857,26 +23380,12 @@
   ]
  },
  {
-  "key": "Условия (показать / скрыть / цвет по состоянию игры)",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Условия выполнения",
   "count": 3,
   "files": [
    "shared/field-labels.ru.mjs",
    "shared/recipes/achievement.mjs",
    "server/codegen/achievement.mjs"
-  ]
- },
- {
-  "key": "Условия проверяются по событиям игры и при показе окна; несколько условий применяются по порядку. Показ/скрытие действуют «иначе — наоборот».",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
   ]
  },
  {
@@ -21922,6 +23431,13 @@
   ]
  },
  {
+  "key": "уточните запрос",
+  "count": 1,
+  "files": [
+   "web/pickers.mjs"
+  ]
+ },
+ {
   "key": "Ученик",
   "count": 1,
   "files": [
@@ -21954,6 +23470,27 @@
   "count": 1,
   "files": [
    "server/dbc.mjs"
+  ]
+ },
+ {
+  "key": "Файл логики отключён: {1}",
+  "count": 1,
+  "files": [
+   "web/app.mjs"
+  ]
+ },
+ {
+  "key": "Файл не читается.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
+  ]
+ },
+ {
+  "key": "Файл пустой.",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
   ]
  },
  {
@@ -22112,6 +23649,13 @@
   ]
  },
  {
+  "key": "флажок",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Флажок",
   "count": 2,
   "files": [
@@ -22211,6 +23755,13 @@
   "files": [
    "shared/field-labels.ru.mjs",
    "server/lookup.mjs"
+  ]
+ },
+ {
+  "key": "Фракция (0 — ничья)",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
   ]
  },
  {
@@ -22426,6 +23977,13 @@
   "count": 1,
   "files": [
    "server/catalog/entities.mjs"
+  ]
+ },
+ {
+  "key": "Целей в цепочке",
+  "count": 1,
+  "files": [
+   "shared/effect-help.mjs"
   ]
  },
  {
@@ -22740,6 +24298,13 @@
   ]
  },
  {
+  "key": "Чем эффект считается для иммунитетов и рассеивания: оглушение, замедление, страх и так далее.",
+  "count": 1,
+  "files": [
+   "web/forms.mjs"
+  ]
+ },
+ {
   "key": "Чему обучить",
   "count": 1,
   "files": [
@@ -22768,7 +24333,21 @@
   ]
  },
  {
+  "key": "Черновик по заданию «{1}» (#{2}).{3}",
+  "count": 1,
+  "files": [
+   "server/importer.mjs"
+  ]
+ },
+ {
   "key": "Черновик по заклинанию «{1}» (#{2}). Основа = #{3}, поэтому визуальные эффекты и звук сохранятся.",
+  "count": 1,
+  "files": [
+   "server/importer.mjs"
+  ]
+ },
+ {
+  "key": "Черновик по объекту «{1}» (#{2}), тип {3}. Основа = #{4}: модель и незаданные поля возьмутся оттуда.{5}",
   "count": 1,
   "files": [
    "server/importer.mjs"
@@ -22875,13 +24454,6 @@
   ]
  },
  {
-  "key": "Число из поля ввода",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "Число использований (0 — бесконечно; иначе ключ исчезает, когда они кончатся)",
   "count": 1,
   "files": [
@@ -22896,17 +24468,11 @@
   ]
  },
  {
-  "key": "Читаем архивы клиента…",
-  "count": 1,
-  "files": [
-   "server/icons.mjs"
-  ]
- },
- {
   "key": "Читаем списки файлов из архивов клиента…",
-  "count": 2,
+  "count": 3,
   "files": [
    "server/framexml.mjs",
+   "server/icons.mjs",
    "server/textures.mjs"
   ]
  },
@@ -22954,9 +24520,15 @@
  },
  {
   "key": "Что делает щелчок",
-  "count": 2,
+  "count": 1,
   "files": [
-   "web/blizzard-editor.mjs",
+   "web/blizzard-editor.mjs"
+  ]
+ },
+ {
+  "key": "Что делает щелчок — в файле логики аддона: обработчик onClick_{1}(ui) студия уже завела.",
+  "count": 1,
+  "files": [
    "web/designer.mjs"
   ]
  },
@@ -22990,8 +24562,9 @@
  },
  {
   "key": "Что ловится",
-  "count": 1,
+  "count": 2,
   "files": [
+   "shared/recipes/gameobject.mjs",
    "shared/recipes/world.mjs"
   ]
  },
@@ -23296,6 +24869,13 @@
   ]
  },
  {
+  "key": "шейдер не собрался",
+  "count": 1,
+  "files": [
+   "web/model3d.mjs"
+  ]
+ },
+ {
   "key": "шёпот",
   "count": 1,
   "files": [
@@ -23383,6 +24963,13 @@
   ]
  },
  {
+  "key": "Шлем показан в варианте для человека — у других рас своя форма.",
+  "count": 1,
+  "files": [
+   "server/models.mjs"
+  ]
+ },
+ {
   "key": "Шлем, нагрудник, поножи и прочая экипировка.",
   "count": 1,
   "files": [
@@ -23426,10 +25013,31 @@
   ]
  },
  {
+  "key": "штатный талант ветки",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
+  "key": "штатных",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
+  ]
+ },
+ {
   "key": "Штормград",
   "count": 2,
   "files": [
    "web/blizzard-hints.mjs"
+  ]
+ },
+ {
+  "key": "Щёлкните пустую клетку, чтобы поставить талант, или существующий — чтобы настроить его.",
+  "count": 1,
+  "files": [
+   "web/talents.mjs"
   ]
  },
  {
@@ -23498,13 +25106,6 @@
   ]
  },
  {
-  "key": "Экран",
-  "count": 1,
-  "files": [
-   "web/designer.mjs"
-  ]
- },
- {
   "key": "экран (UIParent)",
   "count": 1,
   "files": [
@@ -23528,6 +25129,13 @@
  {
   "key": "экран регистрируется в _G при создании",
   "count": 2,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "Экран сам ни на что не подписан. Нужное событие — раскомментируйте и допишите:",
+  "count": 1,
   "files": [
    "server/codegen/addon.mjs"
   ]
@@ -23561,7 +25169,7 @@
   ]
  },
  {
-  "key": "Экраны из дизайнера студии подключаются строкой ниже; свой код можно писать здесь.",
+  "key": "Экраны из дизайнера студии подключаются строками ниже; свой код можно писать здесь.",
   "count": 1,
   "files": [
    "server/addon.mjs"
@@ -23576,9 +25184,10 @@
  },
  {
   "key": "Экспертный режим",
-  "count": 4,
+  "count": 5,
   "files": [
    "shared/recipes/creature.mjs",
+   "shared/recipes/gameobject.mjs",
    "shared/recipes/item.mjs",
    "shared/recipes/quest.mjs",
    "shared/recipes/spell.mjs"
@@ -23590,6 +25199,20 @@
   "files": [
    "shared/recipes/creature.mjs",
    "shared/recipes/item.mjs"
+  ]
+ },
+ {
+  "key": "Экспертный режим: тип и поля заданы вручную",
+  "count": 1,
+  "files": [
+   "shared/recipes/gameobject.mjs"
+  ]
+ },
+ {
+  "key": "Экспертный режим: тип объекта и служебные поля как в gameobject_template",
+  "count": 1,
+  "files": [
+   "server/codegen/gameobject.mjs"
   ]
  },
  {
@@ -23654,6 +25277,13 @@
   "files": [
    "shared/labels.ru.mjs",
    "shared/recipes/creature.mjs"
+  ]
+ },
+ {
+  "key": "Элементы экрана. Внутри обработчиков они доступны как ui.<имя>,",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -23739,6 +25369,20 @@
   "count": 1,
   "files": [
    "server/project.mjs"
+  ]
+ },
+ {
+  "key": "Это не PNG: студия кладёт в модуль только PNG (их же понимает конвертер tswow).",
+  "count": 1,
+  "files": [
+   "server/assets.mjs"
+  ]
+ },
+ {
+  "key": "Это окно в исходниках FrameXML не нашлось. Возможно, они ещё не распакованы: unpack.bat framexml.",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -23990,10 +25634,24 @@
   ]
  },
  {
+  "key": "ячейка предмета",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "Ячейка предмета",
   "count": 1,
   "files": [
    "shared/ui-model.mjs"
+  ]
+ },
+ {
+  "key": "assets модуля",
+  "count": 1,
+  "files": [
+   "web/designer.mjs"
   ]
  },
  {
@@ -24033,6 +25691,20 @@
   ]
  },
  {
+  "key": "export const OP_{1}_REQUEST = 0; // клиент → сервер",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "export const OP_{1}_STATE = 0;   // сервер → клиент",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
   "key": "GM-телепорты",
   "count": 1,
   "files": [
@@ -24054,10 +25726,16 @@
   ]
  },
  {
-  "key": "mpqextractor завершился с кодом {1}",
-  "count": 2,
+  "key": "if (event === \"PLAYER_TARGET_CHANGED\") print(\"цель сменилась\");",
+  "count": 1,
   "files": [
-   "server/icons.mjs",
+   "server/codegen/addon.mjs"
+  ]
+ },
+ {
+  "key": "mpqextractor завершился с кодом {1}",
+  "count": 1,
+  "files": [
    "server/textures.mjs"
   ]
  },
@@ -24073,6 +25751,13 @@
   "count": 1,
   "files": [
    "shared/recipes/creature.mjs"
+  ]
+ },
+ {
+  "key": "print(\"{1}: получено \" + value);",
+  "count": 1,
+  "files": [
+   "server/codegen/addon.mjs"
   ]
  },
  {
@@ -24105,13 +25790,6 @@
  },
  {
   "key": "tools/mpqextractor.exe рядом со студией; ",
-  "count": 1,
-  "files": [
-   "web/app.mjs"
-  ]
- },
- {
-  "key": "tsc по addon/tsconfig.json — как перед build addon",
   "count": 1,
   "files": [
    "web/app.mjs"

@@ -4,6 +4,7 @@ import { api } from "./api.mjs";
 import { t } from "/shared/i18n.mjs";
 import { helpFor } from "/shared/effect-help.mjs";
 import { debounce, h, modal, mount, plain } from "./ui.mjs";
+import { modelPreview } from "./modelview.mjs";
 
 // ── Бейдж ссылки: «#133 · Огненный шар ✓» или «#999 · не найдено ⚠» ────────
 
@@ -107,8 +108,14 @@ export function setIconsAvailable(value) {
     iconsAvailable = value;
 }
 
-export function iconUrl(iconId) {
-    return iconsAvailable && iconId ? `/icons/${iconId}.png` : "";
+/**
+ * Ссылка на картинку иконки. Принимает что угодно из данных: короткое имя
+ * (Spell_Fire_FlameBolt), полный путь DBC (Interface\Icons\…) или номер иконки —
+ * сервер сам найдёт файл, в том числе в старых наборах, где имя файла это номер.
+ */
+export function iconUrl(icon) {
+    const name = iconShortName(String(icon ?? "").replace(/\//g, "\\")).replace(/\.blp$/i, "");
+    return iconsAvailable && name ? `/icons/${encodeURIComponent(name.toLowerCase())}.png` : "";
 }
 
 /** Короткое имя иконки из полного пути DBC. */
@@ -123,12 +130,11 @@ const ICON_CHUNK = 240;
 
 /** Плитка иконки: картинка с запасным текстом (имя), если PNG нет или не грузится. */
 function iconTile(icon, current, onPick) {
-    // Своя иконка модуля часто указывает на тот же BLP, что и штатная: тогда сервер отдаёт pngId штатной
-    const url = icon.png === false && !icon.pngId ? "" : iconUrl(icon.pngId ?? icon.id);
+    const url = icon.png === false ? "" : iconUrl(icon.name);
     const label = h("span", { class: "icon-tile-name" }, icon.name.slice(0, 16));
     const button = h("button", {
         class: `${icon.name.toLowerCase() === String(current ?? "").toLowerCase() ? "active" : ""} ${url ? "" : "no-png"}`,
-        title: `${icon.name} (id ${icon.id})` + (url ? "" : " — " + t("нет PNG")),
+        title: `${icon.name}${icon.id ? ` (id ${icon.id})` : ""}` + (url ? "" : " — " + t("нет PNG")),
         onClick: () => onPick(icon.name),
     });
     if (url) {
@@ -177,6 +183,7 @@ export function pickIcon(current) {
                 try {
                     const result = await api.searchIcons(query, 100000);
                     items = result.items;
+                    if (result.total > items.length) items = items.concat((await api.searchIcons(query, 100000, items.length)).items);
                     shown = 0;
                     observer?.disconnect();
                     mount(grid, items.length === 0 ? h("div", { class: "muted", style: { gridColumn: "1 / -1" } }, "Ничего не найдено") : null);
@@ -203,13 +210,13 @@ export function pickIcon(current) {
                     ? h(
                           "div",
                           { class: "banner warn small" },
-                          "Картинки иконок не подключены — показаны только названия. Чтобы видеть изображения, " +
-                              "укажите в настройках папку с распакованными PNG (имя файла — номер иконки) или распакуйте иконки клиента там же.",
+                          "Картинки иконок не распакованы — показаны только названия. Распакуйте иконки клиента в настройках студии " +
+                              "или отдельным процессом: unpack.bat icons в папке студии.",
                       )
                     : null,
                 counter,
                 grid,
-                h("div", { class: "hint" }, "Плитка с текстом вместо картинки — у этой иконки нет PNG (свои иконки модулей или ещё не распакованные): в игре она всё равно будет."),
+                h("div", { class: "hint" }, "Здесь все иконки клиента, а не только те, что уже используются в заклинаниях. Плитка с текстом вместо картинки — иконка ещё не распакована (или это своя иконка модуля): в игре она всё равно будет."),
             );
         },
     });
@@ -226,44 +233,65 @@ export function pickSpell(current, { title = "Выбор заклинания" }
                 placeholder: "Название или номер заклинания, например: Огненный шар или 133",
             });
 
-            const load = async (query) => {
+            const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+            // Заклинаний в датасете десятки тысяч: показываем порцию, остальное — по кнопке.
+            const PAGE = 60;
+            let query = "";
+            let shown = 0;
+
+            const spellRow = (spell) =>
+                h(
+                    "div",
+                    { class: "result-row", onClick: () => close(spell) },
+                    h("div", {
+                        class: "icon-tile",
+                        style: iconUrl(spell.icon) ? { backgroundImage: `url(${iconUrl(spell.icon)})` } : undefined,
+                    }),
+                    h(
+                        "div",
+                        { class: "grow" },
+                        // Название и ранг — текст из DBC: переводить его нельзя.
+                        plain("div", {}, spell.name),
+                        spell.rank ? plain("div", { class: "small muted" }, spell.rank) : null,
+                    ),
+                    h(
+                        "button",
+                        {
+                            class: "btn small ghost",
+                            title: "Что делает это заклинание: описание с числами, эффекты, цели, длительность",
+                            onClick: (event) => {
+                                event.stopPropagation();
+                                showSpellCard(spell.id);
+                            },
+                        },
+                        "ⓘ",
+                    ),
+                    h("div", { class: "id" }, `#${spell.id}`),
+                );
+
+            const more = h("button", { class: "btn small ghost", style: { margin: "6px 0" }, onClick: () => load(query, { append: true }) }, "Показать ещё");
+
+            const load = async (text, { append = false } = {}) => {
+                query = text;
                 try {
-                    const { items } = await api.searchSpells(query, 60);
-                    mount(
-                        list,
-                        ...localRows("spell", close, query),
-                        items.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null,
-                        ...items.map((spell) =>
-                            h(
-                                "div",
-                                { class: "result-row", onClick: () => close(spell) },
-                                h("div", {
-                                    class: "icon-tile",
-                                    style: iconUrl(spell.iconId) ? { backgroundImage: `url(${iconUrl(spell.iconId)})` } : undefined,
-                                }),
-                                h(
-                                    "div",
-                                    { class: "grow" },
-                                    // Название и ранг — текст из DBC: переводить его нельзя.
-                                    plain("div", {}, spell.name),
-                                    spell.rank ? plain("div", { class: "small muted" }, spell.rank) : null,
-                                ),
-                                h(
-                                    "button",
-                                    {
-                                        class: "btn small ghost",
-                                        title: "Что делает это заклинание: описание с числами, эффекты, цели, длительность",
-                                        onClick: (event) => {
-                                            event.stopPropagation();
-                                            showSpellCard(spell.id);
-                                        },
-                                    },
-                                    "ⓘ",
-                                ),
-                                h("div", { class: "id" }, `#${spell.id}`),
-                            ),
-                        ),
-                    );
+                    const result = await api.searchSpells(query, PAGE, append ? shown : 0);
+                    const rows = result.items.map(spellRow);
+                    if (append) {
+                        more.remove();
+                        list.append(...rows);
+                        shown += result.items.length;
+                    } else {
+                        shown = result.items.length;
+                        mount(
+                            list,
+                            ...localRows("spell", close, query),
+                            result.items.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null,
+                            ...rows,
+                        );
+                    }
+                    const total = result.total ?? shown;
+                    mount(counter, total === 0 ? "" : t("Показано {1} из {2}", { 1: shown, 2: total }));
+                    if (shown < total) list.append(more);
                 } catch (error) {
                     mount(list, h("div", { class: "banner bad" }, error.message));
                 }
@@ -277,7 +305,8 @@ export function pickSpell(current, { title = "Выбор заклинания" }
                 "div",
                 {},
                 h("div", { class: "field" }, search),
-                h("div", { class: "hint" }, "Список берётся из DBC выбранного датасета — в нём уже видны и ваши собственные заклинания."),
+                h("div", { class: "hint" }, "Список берётся из DBC выбранного датасета — в нём уже видны и ваши собственные заклинания. Искать можно по русскому и английскому названию или по номеру."),
+                counter,
                 list,
             );
         },
@@ -285,29 +314,53 @@ export function pickSpell(current, { title = "Выбор заклинания" }
 }
 
 const SQL_SOURCES = {
-    area: { title: "Выбор зоны", search: (query) => api.searchAreas(query, 60), empty: "Зоны не найдены" },
-    quest: { title: "Выбор задания", search: (query) => api.searchQuests(query, 60), empty: "Задания не найдены" },
-    item: { title: "Выбор предмета", search: (query) => api.searchItems(query, 60), empty: "Предметы не найдены" },
-    creature: { title: "Выбор существа", search: (query) => api.searchCreatures(query, 60), empty: "Существа не найдены" },
-    gameobject: { title: "Выбор игрового объекта", search: (query) => api.searchGameObjects(query, 60), empty: "Объекты не найдены" },
+    area: { title: "Выбор зоны", search: (query, limit) => api.searchAreas(query, limit), empty: "Зоны не найдены" },
+    quest: { title: "Выбор задания", search: (query, limit) => api.searchQuests(query, limit), empty: "Задания не найдены" },
+    item: { title: "Выбор предмета", search: (query, limit) => api.searchItems(query, limit), empty: "Предметы не найдены" },
+    creature: { title: "Выбор существа", search: (query, limit) => api.searchCreatures(query, limit), empty: "Существа не найдены" },
+    gameobject: { title: "Выбор игрового объекта", search: (query, limit) => api.searchGameObjects(query, limit), empty: "Объекты не найдены" },
 };
 
 /**
  * Выбор записи из игровой базы (предмет, существо, объект).
  * База может быть не запущена — тогда предлагаем ввести номер вручную.
  */
-export function pickDatabaseEntry(kind, current) {
+export function pickDatabaseEntry(kind, current, { preview = "" } = {}) {
     const source = SQL_SOURCES[kind];
     return modal({
         title: source.title,
         body: (close) => {
             const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
+            // Панель модели: наводите на строку — видно, что за модель берёте.
+            const panel = preview ? h("div", { class: "picker-preview" }) : null;
+            const showModel = preview
+                ? debounce((entry) => {
+                      const display = preview === "creature" ? entry.model : entry.displayId;
+                      mount(
+                          panel,
+                          // Имя из игры — как есть, без перевода.
+                          plain("div", { class: "small muted" }, entry.name || `#${entry.id}`),
+                          display
+                              ? modelPreview(preview, display)
+                              : h("div", { class: "hint" }, t("У этой записи модель не указана.")),
+                      );
+                  }, 350)
+                : null;
             const search = h("input", { type: "text", placeholder: "Название или номер" });
             const manual = h("input", { type: "number", placeholder: "Ввести номер вручную", min: 0 });
 
-            const load = async (query) => {
+            // Мировая база отдаёт не больше 500 строк за запрос: показываем порциями,
+            // чтобы было видно, что список не кончился на первых шестидесяти.
+            const STEP = 60;
+            let limit = STEP;
+            let query = "";
+
+            const load = async (text, { grow = false } = {}) => {
+                query = text;
+                limit = grow ? Math.min(500, limit + STEP) : STEP;
                 try {
-                    const { items, note } = await source.search(query);
+                    const { items, note } = await source.search(query, limit);
+                    const capped = items.length >= limit;
                     mount(
                         list,
                         note ? h("div", { class: "banner warn small", title: "Живая база знает больше: в ней виден контент ваших модулей." }, note) : null,
@@ -316,7 +369,11 @@ export function pickDatabaseEntry(kind, current) {
                         ...items.map((entry) =>
                             h(
                                 "div",
-                                { class: "result-row", onClick: () => close(entry) },
+                                {
+                                    class: "result-row",
+                                    onClick: () => close(entry),
+                                    onMouseEnter: showModel ? () => showModel(entry) : undefined,
+                                },
                                 h(
                                     "div",
                                     { class: "grow" },
@@ -329,6 +386,17 @@ export function pickDatabaseEntry(kind, current) {
                                 h("div", { class: "id" }, `#${entry.id}`),
                             ),
                         ),
+                        capped
+                            ? h(
+                                  "div",
+                                  { class: "small muted", style: { margin: "6px 0" } },
+                                  t("Показано {1} — найдено больше", { 1: items.length }),
+                                  " ",
+                                  limit < 500
+                                      ? h("button", { class: "btn small ghost", onClick: () => load(query, { grow: true }) }, "Показать ещё")
+                                      : h("span", {}, t("уточните запрос")),
+                              )
+                            : null,
                     );
                 } catch (error) {
                     mount(list, ...localRows(kind, close, query), h("div", { class: "banner warn small" }, error.message));
@@ -343,7 +411,14 @@ export function pickDatabaseEntry(kind, current) {
                 "div",
                 {},
                 h("div", { class: "field" }, search),
-                list,
+                panel
+                    ? h(
+                          "div",
+                          { class: "picker-with-preview" },
+                          list,
+                          h("div", { class: "picker-preview-side" }, h("div", { class: "hint" }, t("Наведите на строку — покажем модель.")), panel),
+                      )
+                    : list,
                 h(
                     "div",
                     { class: "field", style: { marginTop: "12px" } },
@@ -579,7 +654,7 @@ export function showSpellCard(id) {
                         h(
                             "div",
                             { class: "spell-head" },
-                            h("div", { class: "icon-tile big", style: iconUrl(info.iconId) ? { backgroundImage: `url(${iconUrl(info.iconId)})` } : undefined }),
+                            h("div", { class: "icon-tile big", style: iconUrl(info.icon) ? { backgroundImage: `url(${iconUrl(info.icon)})` } : undefined }),
                             h(
                                 "div",
                                 { class: "grow" },

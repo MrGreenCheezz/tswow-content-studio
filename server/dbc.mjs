@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { currentDataset, installPaths } from "./config.mjs";
+import { queryTokens, rankedSearch } from "./search.mjs";
 
 /**
  * Порядок языков в строках DBC — как в DBCLocCell.langOffset у tswow
@@ -92,11 +93,13 @@ export function openDbc(name) {
             if (at + 4 > stringsAt) return 0;
             return info.type === "Int" ? data.readInt32LE(at) : info.type === "Float" ? data.readFloatLE(at) : data.readUInt32LE(at);
         },
-        /** Строковая колонка. */
-        string(row, column) {
+        /** Строковая колонка (для массива — по индексу, как у чисел). */
+        string(row, column, index = 0) {
             const info = layout.columns.get(column);
             if (!info) return "";
-            return readString(data.readUInt32LE(rowOffset(row) + info.offset));
+            const at = rowOffset(row) + info.offset + index * 4;
+            if (at + 4 > stringsAt) return "";
+            return readString(data.readUInt32LE(at));
         },
         /**
          * Локализованная колонка. Клиент проекта может быть любым, поэтому
@@ -142,6 +145,9 @@ export function spellIndex() {
         rows.push({
             id,
             name,
+            // Английское название держим отдельно: на русском клиенте иначе не найти
+            // заклинание по привычному «fireball», а в вики и гайдах имена английские.
+            nameEn: dbc.loc(row, "Name", ["enGB"], { strict: true }),
             rank: dbc.loc(row, "NameSubtext"),
             icon: icons.get(dbc.number(row, "SpellIconID")) ?? "",
             iconId: dbc.number(row, "SpellIconID"),
@@ -166,38 +172,17 @@ export function spellIconIndex() {
     return map;
 }
 
-/** Короткие имена иконок для выбора: spell_fire_flamebolt */
-export function iconList() {
-    if (indexes.has("iconList")) return indexes.get("iconList");
-    const list = [];
-    for (const [id, path] of spellIconIndex()) {
-        const short = path.slice(path.lastIndexOf("\\") + 1);
-        list.push({ id, path, name: short });
-    }
-    list.sort((left, right) => left.name.localeCompare(right.name));
-    indexes.set("iconList", list);
-    return list;
-}
-
-/** Простой поиск по подстроке или числовому id. */
-export function searchSpells(query, limit = 50) {
-    const spells = spellIndex();
-    const trimmed = (query ?? "").trim().toLowerCase();
-    if (!trimmed) return spells.slice(0, limit);
-    const asNumber = Number(trimmed);
-    if (Number.isInteger(asNumber) && asNumber > 0) {
-        const exact = spells.filter((spell) => spell.id === asNumber);
-        const partial = spells.filter((spell) => spell.id !== asNumber && String(spell.id).startsWith(trimmed));
-        return [...exact, ...partial].slice(0, limit);
-    }
-    const found = [];
-    for (const spell of spells) {
-        if (spell.name.toLowerCase().includes(trimmed)) {
-            found.push(spell);
-            if (found.length >= limit) break;
-        }
-    }
-    return found;
+/**
+ * Поиск заклинания: по русскому и английскому названию, рангу и номеру.
+ * Заклинаний в датасете больше семидесяти тысяч, поэтому выдача ранжируется
+ * (точное имя → начало → начало слова → подстрока) и отдаётся окнами.
+ */
+export function searchSpells(query, { limit = 50, offset = 0 } = {}) {
+    return rankedSearch(spellIndex(), query, {
+        fields: [(spell) => spell.name, (spell) => spell.nameEn, (spell) => String(spell.id), (spell) => spell.rank],
+        limit,
+        offset,
+    });
 }
 
 /** Зоны и подзоны (AreaTable): id, имя, карта, родитель. */
@@ -222,36 +207,15 @@ export function areaIndex() {
     return rows;
 }
 
-export function searchAreas(query, limit = 50) {
+export function searchAreas(query, { limit = 50, offset = 0 } = {}) {
     const areas = areaIndex();
-    const trimmed = (query ?? "").trim().toLowerCase();
-    if (!trimmed) return areas.filter((area) => !area.parent).slice(0, limit);
-    const asNumber = Number(trimmed);
-    if (Number.isInteger(asNumber) && asNumber > 0) {
-        return [...areas.filter((area) => area.id === asNumber), ...areas.filter((area) => area.id !== asNumber && String(area.id).startsWith(trimmed))].slice(0, limit);
-    }
-    const found = [];
-    for (const area of areas) {
-        if (area.name.toLowerCase().includes(trimmed)) {
-            found.push(area);
-            if (found.length >= limit) break;
-        }
-    }
-    return found;
-}
-
-export function searchIcons(query, limit = 120) {
-    const list = iconList();
-    const trimmed = (query ?? "").trim().toLowerCase();
-    if (!trimmed) return list.slice(0, limit);
-    const found = [];
-    for (const icon of list) {
-        if (icon.name.toLowerCase().includes(trimmed)) {
-            found.push(icon);
-            if (found.length >= limit) break;
-        }
-    }
-    return found;
+    // Без запроса показываем только зоны верхнего уровня — так список читаемый.
+    const source = queryTokens(query).length === 0 ? areas.filter((area) => !area.parent) : areas;
+    return rankedSearch(source, query, {
+        fields: [(area) => area.name, (area) => String(area.id)],
+        limit,
+        offset,
+    });
 }
 
 /** Сброс кэшей (например, после смены датасета). */

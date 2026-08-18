@@ -6,7 +6,10 @@ import { CRITERIA_TYPES } from "/shared/recipes/achievement.mjs";
 import { fieldMeta, helpFor } from "/shared/effect-help.mjs";
 import { iconShortName, iconUrl, pickCatalogEntry, pickDatabaseEntry, pickIcon, pickSpell, refBadge } from "./pickers.mjs";
 import { STAT_LIST, SPELL_TRIGGERS } from "/shared/recipes/item.mjs";
-import { h, plain } from "./ui.mjs";
+import { h, mount, plain } from "./ui.mjs";
+import { modelPreview } from "./modelview.mjs";
+import { renderTalentGrid } from "./talents.mjs";
+import { t } from "/shared/i18n.mjs";
 
 /** Значения enum-а из справочника: переведённые вперёд. */
 function enumOptions(catalog, name) {
@@ -261,9 +264,7 @@ export function renderField(field, values, onChange, ctx) {
                 ),
                 name ? h("button", { class: "btn small ghost", onClick: () => set("") }, "Убрать") : null,
             );
-            if (name && ctx.iconIdByName?.has(name.toLowerCase())) {
-                tile.style.backgroundImage = `url(${iconUrl(ctx.iconIdByName.get(name.toLowerCase()))})`;
-            }
+            if (name) tile.style.backgroundImage = `url(${iconUrl(name)})`;
             return withHint(field, view);
         }
 
@@ -336,22 +337,28 @@ export function renderField(field, values, onChange, ctx) {
                 field,
                 h(
                     "div",
-                    { class: "picker-value" },
-                    caption,
+                    {},
                     h(
-                        "button",
-                        {
-                            class: "btn small",
-                            onClick: async () => {
-                                const picked = await pickDatabaseEntry(field.type, current);
-                                if (!picked) return;
-                                if (picked.name) cache.set(picked.id, picked.name);
-                                set(picked.id);
+                        "div",
+                        { class: "picker-value" },
+                        caption,
+                        h(
+                            "button",
+                            {
+                                class: "btn small",
+                                onClick: async () => {
+                                    const picked = await pickDatabaseEntry(field.type, current, { preview: field.preview ?? "" });
+                                    if (!picked) return;
+                                    if (picked.name) cache.set(picked.id, picked.name);
+                                    set(picked.id);
+                                },
                             },
-                        },
-                        "Выбрать",
+                            "Выбрать",
+                        ),
+                        current ? h("button", { class: "btn small ghost", onClick: () => set(0) }, "Очистить") : null,
                     ),
-                    current ? h("button", { class: "btn small ghost", onClick: () => set(0) }, "Очистить") : null,
+                    // Поле-основа с preview: сразу видно модель, которая достанется записи.
+                    field.preview && current ? modelPreview(field.preview, 0, { entry: current }) : null,
                 ),
             );
         }
@@ -359,30 +366,39 @@ export function renderField(field, values, onChange, ctx) {
         case "creatureModel":
         case "gameobjectModel": {
             const source = field.type === "creatureModel" ? "creature" : "gameobject";
+            // Если свой внешний вид не выбран, модель достанется от записи-основы:
+            // показываем её, иначе форма выглядит так, будто модели не будет вовсе.
+            const preview = modelPreview(source, current, { entry: Number(current) ? 0 : Number(values.parent) || 0 });
             return withHint(
                 field,
                 h(
                     "div",
-                    { class: "picker-value" },
-                    h("div", { class: "grow" }, current ? `модель №${current}` : h("span", { class: "muted" }, "Не выбран")),
+                    {},
                     h(
-                        "button",
-                        {
-                            class: "btn small",
-                            onClick: async () => {
-                                const picked = await pickDatabaseEntry(source, 0);
-                                if (!picked) return;
-                                const model = source === "creature" ? picked.model : picked.displayId;
-                                if (!model) {
-                                    set(0);
-                                    return;
-                                }
-                                set(model);
+                        "div",
+                        { class: "picker-value" },
+                        h("div", { class: "grow" }, current ? `модель №${current}` : h("span", { class: "muted" }, "Не выбран")),
+                        h(
+                            "button",
+                            {
+                                class: "btn small",
+                                onClick: async () => {
+                                    // preview: в списке сразу видно модель, а не только имя.
+                                    const picked = await pickDatabaseEntry(source, 0, { preview: source });
+                                    if (!picked) return;
+                                    const model = source === "creature" ? picked.model : picked.displayId;
+                                    if (!model) {
+                                        set(0);
+                                        return;
+                                    }
+                                    set(model);
+                                },
                             },
-                        },
-                        "Взять у существующего",
+                            "Взять у существующего",
+                        ),
+                        current ? h("button", { class: "btn small ghost", onClick: () => set(0) }, "Очистить") : null,
                     ),
-                    current ? h("button", { class: "btn small ghost", onClick: () => set(0) }, "Очистить") : null,
+                    preview,
                 ),
             );
         }
@@ -611,19 +627,19 @@ export function renderField(field, values, onChange, ctx) {
             });
 
         case "talents":
+            // Сетка как во вкладке игры; тот же список числами остаётся по кнопке.
+            return renderTalentGrid(field, values, onChange, ctx, () => renderTalentList(field, values, onChange));
+
+        case "goData":
+            // Экспертный режим объектов: data0…data23 из gameobject_template.
             return renderRowList(field, values, onChange, {
-                addLabel: "+ Талант",
-                create: () => ({ spell: 0, ranks: 1, row: 0, column: 0, requiresRow: -1, requiresColumn: -1, requiresRank: 1 }),
+                addLabel: "+ Поле data",
+                create: () => ({ index: 0, value: 0 }),
                 columns: [
-                    { key: "spell", label: "Заклинание таланта", type: "spell" },
-                    { key: "ranks", label: "Рангов", type: "number" },
-                    { key: "row", label: "Ряд (0–10)", type: "number" },
-                    { key: "column", label: "Колонка (0–3)", type: "number" },
-                    { key: "requiresRow", label: "Нужен ряд (-1 нет)", type: "number" },
-                    { key: "requiresColumn", label: "Нужна колонка", type: "number" },
-                    { key: "requiresRank", label: "Нужно рангов", type: "number" },
+                    { key: "index", label: "Номер поля (0…23)", type: "number" },
+                    { key: "value", label: "Значение", type: "number" },
                 ],
-                hint: "Ряды сверху вниз, колонки слева направо. Ряд открывается за 5 очков в предыдущих рядах, как в игре.",
+                hint: "Смысл полей зависит от типа объекта: у сундука это время наполнения и уровень, у двери — стартовое состояние, у ловушки — заклинание и радиус. Незаполненные поля остаются нулями.",
             });
 
         case "localOrNumber": {
@@ -691,8 +707,37 @@ export function renderField(field, values, onChange, ctx) {
     }
 }
 
+/** Типы полей, которым тесно в половине ширины: списки, таблицы, длинные тексты. */
+const WIDE_FIELDS = new Set([
+    "effects", "statList", "itemSpells", "sockets", "attributes", "schoolMask", "locLong",
+    "spawns", "vendor", "loot", "objectives", "rewards", "conditions", "text", "flags",
+]);
+
 export function renderFields(fields, values, onChange, ctx) {
-    return fields.map((field) => renderField(field, values, onChange, ctx));
+    return fields.map((field) => {
+        const node = renderField(field, values, onChange, ctx);
+        // Форма раскладывается в две колонки (.fields-grid): широкие поля занимают строку целиком.
+        if (node && WIDE_FIELDS.has(field.type)) node.classList?.add("wide");
+        return node;
+    });
+}
+
+/** Таланты списком чисел: точная правка рядов, колонок и требований. */
+function renderTalentList(field, values, onChange) {
+    return renderRowList(field, values, onChange, {
+        addLabel: "+ Талант",
+        create: () => ({ spell: 0, ranks: 1, row: 0, column: 0, requiresRow: -1, requiresColumn: -1, requiresRank: 1 }),
+        columns: [
+            { key: "spell", label: "Заклинание таланта", type: "spell" },
+            { key: "ranks", label: "Рангов", type: "number" },
+            { key: "row", label: "Ряд (0–10)", type: "number" },
+            { key: "column", label: "Колонка (0–3)", type: "number" },
+            { key: "requiresRow", label: "Нужен ряд (-1 нет)", type: "number" },
+            { key: "requiresColumn", label: "Нужна колонка", type: "number" },
+            { key: "requiresRank", label: "Нужно рангов", type: "number" },
+        ],
+        hint: "Ряды сверху вниз, колонки слева направо. Ряд открывается за 5 очков в предыдущих рядах, как в игре.",
+    });
 }
 
 // ── Табличные поля (координаты, товары, добыча, цели) ───────────────────────
@@ -794,12 +839,14 @@ function renderRowList(field, values, onChange, spec) {
         ...list.map((entry, index) =>
             h(
                 "div",
-                { style: { display: "flex", gap: "6px", alignItems: "flex-end", marginBottom: "6px" } },
+                { class: "row-list-row" },
                 ...spec.columns.map((column) =>
                     h(
                         "div",
-                        { style: { flex: column.type === "number" || column.type === "bool" ? "1" : column.type === "select" ? "1.5" : "2", minWidth: column.type === "bool" ? "60px" : undefined } },
-                        h("div", { class: "small muted", style: { marginBottom: "2px" } }, column.label),
+                        // Ширина по типу колонки: раньше семь полей делили строку поровну,
+                        // и в числовом поле было видно один символ, а подпись шла в три строки.
+                        { class: `row-list-cell ${column.type === "number" ? "num" : column.type === "bool" ? "flag" : column.type === "select" ? "pick" : "ref"}` },
+                        h("div", { class: "row-list-label" }, column.label),
                         cell(entry, column),
                     ),
                 ),
@@ -1485,13 +1532,17 @@ function targetSelect(catalog, value, onPick) {
 }
 
 /** Поля конкретного эффекта/ауры — берутся из справочника типов tswow. */
-function templateFields(entry, effect, onChange, catalog) {
+/**
+ * Поля шаблона эффекта из справочника tswow.
+ * @param {object} options { advanced } — обычные поля или редкие («Дополнительно»)
+ */
+function templateFields(entry, effect, onChange, catalog, { advanced = false } = {}) {
     if (!entry) return [];
     effect.fields = effect.fields ?? {};
     const nodes = [];
 
     for (const field of entry.fields ?? []) {
-        if (field.advanced) continue;
+        if (Boolean(field.advanced) !== advanced) continue;
         const value = effect.fields[field.name];
         const meta = fieldMeta(field.name);
         const label = meta?.label ?? field.name;
@@ -1596,6 +1647,119 @@ function templateFields(entry, effect, onChange, catalog) {
         }
     }
     return nodes;
+}
+
+/** Есть ли у шаблона эффекта своё поле для этой ячейки (тогда сырое дублировать не надо). */
+function templateHasField(entry, pattern) {
+    return (entry?.fields ?? []).some((field) => pattern.test(field.name));
+}
+
+/**
+ * «Дополнительно» у эффекта: остальные ячейки SpellEffect из tswow — редкие поля
+ * шаблона (цепь, коэффициенты) и сырые ячейки, которых у шаблона нет. Свёрнуто,
+ * чтобы не мешать простому сценарию, но доступно без ухода в код.
+ */
+function effectExtras(active, effect, onChange, catalog) {
+    const nodes = [...templateFields(active, effect, onChange, catalog, { advanced: true })];
+
+    const numberField = (label, key, hint) => {
+        const input = h("input", { type: "number", value: effect[key] ?? "" });
+        input.addEventListener("input", () => {
+            effect[key] = input.value === "" ? undefined : Number(input.value);
+            onChange({ silent: true });
+        });
+        return h("div", { class: "field" }, h("label", { class: "title" }, label), input, hint ? h("div", { class: "hint" }, hint) : null);
+    };
+
+    if (!templateHasField(active, /^Mechanic$/i)) {
+        const options = enumOptions(catalog, "SpellEffectMechanic");
+        const select = h(
+            "select",
+            {},
+            h("option", { value: "", selected: !effect.mechanic }, "— не задана —"),
+            ...options.map((option) => h("option", { value: option.key, selected: option.key === effect.mechanic }, option.label)),
+        );
+        select.addEventListener("change", () => {
+            effect.mechanic = select.value || undefined;
+            onChange();
+        });
+        nodes.push(
+            h(
+                "div",
+                { class: "field" },
+                h("label", { class: "title" }, "Механика"),
+                select,
+                h("div", { class: "hint" }, "Чем эффект считается для иммунитетов и рассеивания: оглушение, замедление, страх и так далее."),
+            ),
+        );
+    }
+
+    if (!templateHasField(active, /^TriggerSpell$/i)) {
+        nodes.push(
+            h(
+                "div",
+                { class: "field" },
+                h("label", { class: "title" }, "Заклинание-триггер"),
+                h(
+                    "div",
+                    { class: "picker-value" },
+                    h("div", { class: "grow" }, refBadge("spell", effect.triggerSpell, { empty: "не выбрано" })),
+                    h(
+                        "button",
+                        {
+                            class: "btn small",
+                            onClick: async () => {
+                                const picked = await pickSpell(effect.triggerSpell);
+                                if (!picked) return;
+                                effect.triggerSpell = picked.id;
+                                onChange();
+                            },
+                        },
+                        "Выбрать",
+                    ),
+                    effect.triggerSpell
+                        ? h(
+                              "button",
+                              {
+                                  class: "btn small ghost",
+                                  onClick: () => {
+                                      effect.triggerSpell = undefined;
+                                      onChange();
+                                  },
+                              },
+                              "Очистить",
+                          )
+                        : null,
+                ),
+                h("div", { class: "hint" }, "Какое заклинание применит этот эффект — у типов, где это уместно."),
+            ),
+        );
+    }
+
+    if (!templateHasField(active, /Period/i)) nodes.push(numberField("Период ауры, мс", "auraPeriod", "Как часто срабатывает аура: 1000 — раз в секунду."));
+
+    nodes.push(
+        h(
+            "div",
+            { class: "field-row" },
+            numberField("Разброс величины", "dieSides", "Итог = базовая величина + 1…разброс. 0 — без разброса."),
+            numberField("Прирост за уровень", "perLevel", "Сколько добавляется к величине за каждый уровень заклинания."),
+        ),
+        h(
+            "div",
+            { class: "field-row" },
+            numberField("Прирост за очко серии", "perCombo", "Для приёмов разбойника и друида: прибавка за каждое очко серии."),
+            numberField("MiscValueB", "miscValueB", "Сырая вторая служебная величина эффекта."),
+        ),
+        numberField("MiscValueA", "miscValueA", "Сырая служебная величина. Заполняйте, только если у эффекта нет своего поля выше — она его перезапишет."),
+    );
+
+    return h(
+        "details",
+        { class: "field" },
+        h("summary", { style: { cursor: "pointer", fontWeight: "600" } }, "Дополнительно", h("span", { class: "muted small" }, " · остальные поля эффекта из tswow")),
+        ...nodes,
+    );
 }
 
 function renderEffectsEditor(field, values, onChange, ctx) {
@@ -1770,6 +1934,8 @@ function renderEffectsEditor(field, values, onChange, ctx) {
             ),
 
             ...templateFields(active, effect, onChange, catalog),
+
+            effectExtras(active, effect, onChange, catalog),
 
             h("div", { class: "field" }, commentInput),
         );

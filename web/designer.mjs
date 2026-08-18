@@ -7,10 +7,10 @@ import { api } from "./api.mjs";
 import { t } from "/shared/i18n.mjs";
 import { pickIcon } from "./pickers.mjs";
 import { h, modal, mount, plain, toast } from "./ui.mjs";
-import { layoutRects, renderScreen, setIconIndex, textureUrl } from "./uipreview.mjs";
+import { layoutRects, renderScreen, textureUrl } from "./uipreview.mjs";
 import {
-    ANCHOR_POINTS, ANCHOR_RU, BACKDROP_PRESETS, BINDING_OPTIONS, BUTTON_ACTIONS, BUTTON_TEMPLATES, COMMON_EVENTS, FONT_OBJECTS, LAYERS, POPULAR_TEXTURES, SCREEN, STRATA,
-    SNIPPETS, WIDGET_ORDER, WIDGET_TYPES, BLIZZARD_FRAMES, CONDITION_THEN, CONDITION_WHEN, anchorRect, defaultScreen, findWidget, flattenWidgets, newWidget, pascalCase,
+    ANCHOR_POINTS, ANCHOR_RU, BACKDROP_PRESETS, BUTTON_TEMPLATES, FONT_OBJECTS, LAYERS, POPULAR_TEXTURES, SCREEN, STRATA,
+    SNIPPETS, WIDGET_ORDER, WIDGET_TYPES, BLIZZARD_FRAMES, anchorRect, defaultScreen, findWidget, flattenWidgets, newWidget, pascalCase,
 } from "/shared/ui-model.mjs";
 import { pickDatabaseEntry, pickSpell, refBadge } from "./pickers.mjs";
 import { renderBlizzardEditor as renderBlizzardEditorImpl } from "./blizzard-editor.mjs";
@@ -77,7 +77,6 @@ export function ensureScreen(draft) {
  * @param {object} options { draft, ctx, onChange, idInput, moduleName }
  */
 export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
-    setIconIndex(ctx.iconIdByName);
     loadCatalog();
     draft.params = draft.params ?? {};
     // Переключатель: своё окно или правки штатного интерфейса
@@ -263,15 +262,148 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         while (ids.has(`${base}-${counter}`)) counter++;
         return `${base}-${counter}`;
     }
-    function addWidget(type) {
+    function addWidget(type, patch = null) {
         const parent = containerFor(local.selectedId);
         const widget = newWidget(type, uniqueId(type.toLowerCase()));
         const count = parent.children.length;
         widget.anchor = { point: "TOPLEFT", relativeTo: "parent", relativePoint: "TOPLEFT", x: 16 + (count % 4) * 8, y: -(24 + count * 8) };
+        // Вставка штатного элемента клиента: шаблон и его собственный размер
+        if (patch) Object.assign(widget, patch);
         parent.children.push(widget);
         local.selectedId = widget.id;
         refreshAll();
         changed();
+    }
+
+    /** Какой наш тип виджета отвечает типу элемента из FrameXML. */
+    const TEMPLATE_TYPES = {
+        Button: "Button",
+        CheckButton: "CheckButton",
+        EditBox: "EditBox",
+        Slider: "Slider",
+        StatusBar: "StatusBar",
+        ScrollFrame: "ScrollFrame",
+        Frame: "Frame",
+        Texture: "Texture",
+        FontString: "Text",
+    };
+
+    /**
+     * Разбор штатного окна клиента: дерево частей с размерами, шаблонами и
+     * текстурами. Любую часть можно забрать к себе — как элемент по шаблону или
+     * как картинку.
+     */
+    function exploreBlizzardFrame() {
+        return modal({
+            title: "Разбор штатного окна",
+            width: "860px",
+            body: (close) => {
+                const picker = h("select", { style: { width: "auto", maxWidth: "320px" } }, h("option", { value: "" }, "— выберите окно —"));
+                const details = h("div", { style: { marginTop: "8px", maxHeight: "60vh", overflowY: "auto" } });
+                const frames = (catalog.frames.length ? catalog.frames.map((frame) => frame.name) : BLIZZARD_FRAMES.map((frame) => frame.name)).sort((a, b) => a.localeCompare(b));
+                for (const name of frames) picker.append(h("option", { value: name }, name));
+
+                /** Одна часть окна: заголовок, свойства и кнопки «забрать к себе». */
+                const nodeView = (node, depth = 0) => {
+                    if (!node) return null;
+                    const template = node.inherits || node.templates?.[0] || "";
+                    const size = node.size?.x && node.size?.y ? `${Math.round(node.size.x)}×${Math.round(node.size.y)}` : "";
+                    const head = h(
+                        "div",
+                        { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", padding: "3px 0", marginLeft: `${depth * 14}px` } },
+                        plain("b", {}, node.name || node.type || "?"),
+                        h("span", { class: "small muted" }, [node.type, template ? `← ${template}` : "", size].filter(Boolean).join(" · ")),
+                        template
+                            ? h(
+                                  "button",
+                                  {
+                                      class: "btn small",
+                                      title: "Добавить такой же элемент в свой экран",
+                                      onClick: () => {
+                                          addWidget(TEMPLATE_TYPES[node.type] ?? "Frame", {
+                                              inherits: template,
+                                              name: node.name || template,
+                                              ...(node.size?.x > 0 && node.size?.y > 0 ? { width: Math.round(node.size.x), height: Math.round(node.size.y) } : {}),
+                                          });
+                                          close();
+                                      },
+                                  },
+                                  "Взять элемент",
+                              )
+                            : null,
+                    );
+                    const textures = (node.regions ?? [])
+                        .filter((region) => region.kind === "texture" && region.file)
+                        .map((region) =>
+                            h(
+                                "div",
+                                { style: { display: "flex", gap: "6px", alignItems: "center", marginLeft: `${depth * 14 + 14}px`, padding: "2px 0" }, title: region.file },
+                                h("div", { class: "designer-texture-preview", style: { backgroundImage: `url("${textureUrl(region.file)}")` } }),
+                                h("span", { class: "small muted grow" }, `${region.name || "картинка"} · ${region.file}`),
+                                h(
+                                    "button",
+                                    {
+                                        class: "btn small ghost",
+                                        title: "Добавить эту картинку в свой экран",
+                                        onClick: () => {
+                                            addWidget("Texture", {
+                                                texture: region.file,
+                                                name: region.name || "",
+                                                ...(region.size?.x > 0 && region.size?.y > 0 ? { width: Math.round(region.size.x), height: Math.round(region.size.y) } : {}),
+                                            });
+                                            close();
+                                        },
+                                    },
+                                    "Взять картинку",
+                                ),
+                            ),
+                        );
+                    return h("div", {}, head, ...textures, ...(node.children ?? []).map((child) => nodeView(child, depth + 1)).filter(Boolean));
+                };
+
+                const show = async (name) => {
+                    if (!name) {
+                        mount(details, h("div", { class: "muted small" }, "Выберите окно: студия покажет, из чего оно собрано."));
+                        return;
+                    }
+                    mount(details, h("div", { class: "muted" }, "Загрузка…"));
+                    try {
+                        const { tree } = await api.frameXmlTree(name);
+                        if (!tree) {
+                            mount(details, h("div", { class: "banner warn small" }, "Это окно в исходниках FrameXML не нашлось. Возможно, они ещё не распакованы: unpack.bat framexml."));
+                            return;
+                        }
+                        mount(details, nodeView(tree));
+                    } catch (error) {
+                        mount(details, h("div", { class: "banner warn small" }, error.message));
+                    }
+                };
+
+                picker.addEventListener("change", () => show(picker.value));
+                show("");
+                return h(
+                    "div",
+                    {},
+                    h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, picker),
+                    details,
+                    h("div", { class: "hint" }, "Дерево читается из исходников FrameXML клиента: видно шаблоны, размеры и все картинки окна. «Взять элемент» вставит такой же элемент в ваш экран, «Взять картинку» — её текстуру."),
+                );
+            },
+        });
+    }
+
+    /** Вставить штатный элемент клиента: выбор шаблона из FrameXML и виджет с ним. */
+    async function addBlizzardElement() {
+        const picked = await pickTemplate("", { full: true });
+        if (!picked) return;
+        const type = TEMPLATE_TYPES[picked.type] ?? "Frame";
+        const patch = { inherits: picked.name, name: picked.name };
+        if (picked.size?.x > 0 && picked.size?.y > 0) {
+            patch.width = Math.round(picked.size.x);
+            patch.height = Math.round(picked.size.y);
+        }
+        addWidget(type, patch);
+        toast(t("Вставлен штатный элемент {1}", { 1: picked.name }), "good");
     }
     function removeWidget(id) {
         const found = findWidget(screen, id);
@@ -496,7 +628,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             h(
                 "div",
                 { style: { display: "flex", gap: "6px", marginTop: "4px", flexWrap: "wrap" } },
-                h("button", { class: "btn small", onClick: async () => { const picked = await pickTexture(object[key]); if (picked === undefined) return; object[key] = picked; update(); refreshCanvas(); changed(); } }, "Из клиента…"),
+                h("button", { class: "btn small", onClick: async () => { const picked = await pickTexture(object[key], moduleName); if (picked === undefined) return; object[key] = picked; update(); refreshCanvas(); changed(); } }, "Текстура…"),
                 h("button", { class: "btn small", onClick: async () => { const picked = await pickIcon(""); if (!picked) return; object[key] = `Interface\\Icons\\${picked}`; update(); refreshCanvas(); changed(); } }, "Иконка…"),
                 allowClear ? h("button", { class: "btn small ghost", onClick: () => { object[key] = ""; update(); refreshCanvas(); changed(); } }, "Очистить") : null,
             ),
@@ -523,60 +655,6 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         input.addEventListener("input", () => { widget.inherits = input.value.trim(); changed(); });
         return h("div", { class: "picker-value" }, input, h("button", { class: "btn small", onClick: async () => { const picked = await pickTemplate(type); if (picked === undefined) return; widget.inherits = picked; input.value = picked; changed(); } }, "…"));
     };
-
-    /** Выбор виджета этого окна (кроме самого себя и корня). */
-    const widgetSelect = (object, key, selfId) => {
-        const options = flattenWidgets(screen).filter((entry) => entry.widget.id !== "root" && entry.widget.id !== selfId).map((entry) => ({ value: entry.widget.id, label: `${"— ".repeat(Math.max(0, entry.depth - 1))}${entry.widget.name || entry.widget.id} (${WIDGET_TYPES[entry.widget.type]?.label ?? entry.widget.type})` }));
-        return selectInput(object, key, [{ value: "", label: "— выберите —" }, ...options]);
-    };
-    /** Дополнительные поля действия кнопки. */
-    const actionFields = (action, widget) => {
-        switch (action.type) {
-            case "toggleWidget":
-                return [field("Виджет", widgetSelect(action, "target", widget.id))];
-            case "showScreen": {
-                const screens = (ctx.localEntities?.addon ?? []).filter((entity) => entity.id !== draft.id).map((entity) => ({ value: entity.id, label: entity.name?.ru || entity.id }));
-                const select = selectInput(action, "screen", [{ value: "", label: "— выберите экран —" }, ...screens], { after: () => { const target = (ctx.localEntities?.addon ?? []).find((entity) => entity.id === action.screen); action.screenName = target ? pascalCase(target.params?.screen?.name || target.id) : ""; } });
-                return [field("Экран", select, screens.length ? "" : "Других экранов в модуле пока нет — создайте и сохраните их.")];
-            }
-            case "chat":
-                return [field("Текст сообщения", locInput(action, "text"))];
-            case "castSpell":
-                return [field("Название заклинания", textInput(action, "spell", { placeholder: "Огненный шар" }), "Как в книге заклинаний, на языке клиента. Кнопка станет защищённой (SecureActionButton) — так клиент разрешает применять заклинания из аддонов.")];
-            case "useItem":
-                return [field("Название предмета", textInput(action, "item", { placeholder: "Лечебное зелье" }))];
-            case "macro": {
-                // Текст макроса — через value, а не текстом внутри тега: детей h() переводит,
-                // и в английском режиме перевод вернулся бы обратно в модель.
-                const area = h("textarea", { rows: "3", placeholder: "/cast Огненный шар\n/say Горит!", value: action.macro ?? "" });
-                area.addEventListener("input", () => { action.macro = area.value; changed(); });
-                return [field("Текст макроса", area, "Каждая строка — команда, как в макросе игры.")];
-            }
-            case "sendPacket": {
-                const editBoxes = flattenWidgets(screen).filter((entry) => entry.widget.type === "EditBox").map((entry) => ({ value: entry.widget.id, label: entry.widget.name || entry.widget.id }));
-                return [
-                    field("Опкод (0 — из настроек экрана)", numberInput(action, "opcode", { min: 0 })),
-                    field("Число из поля ввода", selectInput(action, "valueFrom", [{ value: "", label: "— постоянное число —" }, ...editBoxes])),
-                    !action.valueFrom ? field("Постоянное число", numberInput(action, "value")) : null,
-                ].filter(Boolean);
-            }
-            default:
-                return [];
-        }
-    };
-    /** События игры у окна: список + подсказка частых. */
-    const eventsEditor = (widget) => {
-        widget.events = Array.isArray(widget.events) ? widget.events : [];
-        // Список событий — тоже данные окна: пишем в value, а не текстом внутри тега.
-        const area = h("textarea", { rows: "3", placeholder: "PLAYER_ENTERING_WORLD\nPLAYER_TARGET_CHANGED", value: widget.events.join("\n") });
-        area.addEventListener("input", () => { widget.events = area.value.split(/[\s,]+/).map((event) => event.trim().toUpperCase()).filter(Boolean); changed(); });
-        const known = new Set(COMMON_EVENTS.map(([event]) => event));
-        const picker = h("select", {}, h("option", { value: "" }, "+ добавить событие…"), ...COMMON_EVENTS.map(([event, label]) => h("option", { value: event }, `${event} — ${label}`)),
-            ...(catalog.events.length ? [h("option", { disabled: true }, "— все события из FrameXML клиента —"), ...catalog.events.filter((entry) => !known.has(entry.name)).map((entry) => h("option", { value: entry.name }, entry.name))] : []));
-        picker.addEventListener("change", () => { if (!picker.value) return; if (!widget.events.includes(picker.value)) widget.events.push(picker.value); area.value = widget.events.join("\n"); picker.value = ""; changed(); });
-        return h("div", {}, area, picker, h("div", { class: "hint" }, "Окно подпишется на эти события; в файле логики появится обработчик onEvent(ui, event, ...args)."));
-    };
-
     function buildProps() {
         const found = findWidget(screen, local.selectedId) ?? { widget: screen, parent: null };
         const widget = found.widget;
@@ -652,8 +730,6 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                     blocks.push(boolInput(widget, "escClose", "Закрывать по Esc"));
                     blocks.push(boolInput(widget, "titleTexture", "Плашка заголовка сверху"));
                     blocks.push(field("Заголовок", locInput(widget, "title")));
-                    blocks.push(h("div", { class: "section-title" }, "События игры"));
-                    blocks.push(eventsEditor(widget));
                 } else {
                     blocks.push(boolInput(widget, "mouse", "Перехватывает мышь (кликабельная область)"));
                 }
@@ -687,7 +763,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                 useColor.addEventListener("change", () => { widget.color = useColor.checked ? [1, 1, 1, 1] : null; refreshCanvas(); refreshProps(); changed(); });
                 blocks.push(h("label", { class: "designer-check" }, useColor, " Свой цвет текста"));
                 if (Array.isArray(widget.color)) blocks.push(field("Цвет", colorInput(widget, "color")));
-                blocks.push(field("Живые данные", selectInput(widget, "bind", BINDING_OPTIONS.filter((option) => option.text)), "Текст будет показывать значение из игры и обновляться сам."));
+                blocks.push(h("div", { class: "hint" }, t("Текст меняется из кода: ui.{1}.SetText(\"…\") в файле логики.", { 1: camel(widget.id) })));
                 break;
             }
             case "Button": {
@@ -702,20 +778,14 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                 blocks.push(field("Подсказка при наведении", locInput(widget, "tooltip")));
                 blocks.push(boolInput(widget, "enabled", "Включена"));
                 blocks.push(field("Ещё шаблон Blizzard (inherits)", templateInput(widget, "Button"), "Дополнительно к виду выше — любой шаблон кнопки из FrameXML клиента."));
-                blocks.push(h("div", { class: "section-title" }, "Что делает щелчок"));
-                widget.action = widget.action ?? { type: "custom" };
-                blocks.push(field("Действие", selectInput(widget.action, "type", BUTTON_ACTIONS)));
-                blocks.push(...actionFields(widget.action, widget));
-                blocks.push(h("div", { class: "hint" }, `Дополнительно всегда вызывается обработчик onClick_${camel(widget.id)} из файла логики (если написан).`));
+                blocks.push(h("div", { class: "hint" }, t("Что делает щелчок — в файле логики аддона: обработчик onClick_{1}(ui) студия уже завела.", { 1: camel(widget.id) })));
                 break;
             }
             case "CheckButton": {
                 blocks.push(field("Подпись", locInput(widget, "text")));
                 blocks.push(boolInput(widget, "checked", "Отмечен по умолчанию"));
                 blocks.push(field("Шрифт подписи", selectInput(widget, "font", FONT_OBJECTS.map((font) => ({ value: font.name, label: font.label })))));
-                widget.action = widget.action ?? { type: "custom" };
-                blocks.push(field("Действие", selectInput(widget.action, "type", [{ value: "custom", label: "Свой код (onCheck_… в файле логики)" }, { value: "toggleWidget", label: "Показывать/прятать виджет по флажку" }])));
-                if (widget.action.type === "toggleWidget") blocks.push(field("Виджет", widgetSelect(widget.action, "target", widget.id)));
+                blocks.push(h("div", { class: "hint" }, t("Переключение обрабатывается в файле логики: onCheck_{1}(ui).", { 1: camel(widget.id) })));
                 break;
             }
             case "EditBox": {
@@ -734,7 +804,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                 blocks.push(h("div", { class: "field-row" }, field("Минимум", numberInput(widget, "min")), field("Максимум", numberInput(widget, "max"))));
                 blocks.push(field("Значение (для предпросмотра)", numberInput(widget, "value")));
                 blocks.push(boolInput(widget, "showText", "Показывать «значение / максимум»"));
-                blocks.push(field("Живые данные", selectInput(widget, "bind", BINDING_OPTIONS.filter((option) => option.bar)), "Полоса будет обновляться сама по событиям игры — код обновления студия напишет."));
+                blocks.push(h("div", { class: "hint" }, t("Значение полосы задаётся из кода: ui.{1}.SetValue(…) в файле логики.", { 1: camel(widget.id) })));
                 break;
             }
             case "ItemButton": {
@@ -777,54 +847,14 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             default:
                 break;
         }
-        if (!isRoot) {
-            blocks.push(h("div", { class: "section-title" }, "Условия (показать / скрыть / цвет по состоянию игры)"));
-            blocks.push(conditionsEditor(widget));
-        }
         return blocks;
     }
 
-    /** Список условий виджета: когда → что сделать. */
-    function conditionsEditor(widget) {
-        widget.conditions = Array.isArray(widget.conditions) ? widget.conditions : [];
-        const rows = widget.conditions.map((condition, index) => {
-            const spec = CONDITION_WHEN.find((entry) => entry.value === condition.when) ?? CONDITION_WHEN[0];
-            const whenSelect = h("select", {}, ...CONDITION_WHEN.map((entry) => h("option", { value: entry.value, selected: entry.value === condition.when }, entry.label)));
-            whenSelect.addEventListener("change", () => { condition.when = whenSelect.value; refreshProps(); changed(); });
-            const thenSelect = h("select", {}, ...CONDITION_THEN.map((entry) => h("option", { value: entry.value, selected: entry.value === condition.then }, entry.label)));
-            thenSelect.addEventListener("change", () => { condition.then = thenSelect.value; refreshProps(); changed(); });
-            const extras = [];
-            if (spec.number) extras.push(numberInput(condition, "value", { min: 0, max: 100 }));
-            if (spec.text) extras.push(textInput(condition, "text", { placeholder: "название как в игре" }));
-            if (condition.then === "color") extras.push(colorInput(condition, "color", [1, 0.2, 0.2, 1]));
-            if (condition.then === "alpha") extras.push(numberInput(condition, "alpha", { min: 0, max: 1, step: 0.05 }));
-            return h(
-                "div",
-                { class: "designer-condition" },
-                h("div", { style: { display: "flex", gap: "6px", alignItems: "center" } }, h("span", { class: "small muted" }, "если"), whenSelect, h("button", { class: "btn small danger", onClick: () => { widget.conditions.splice(index, 1); refreshProps(); changed(); } }, "×")),
-                h("div", { style: { display: "flex", gap: "6px", alignItems: "center", marginTop: "4px", flexWrap: "wrap" } }, h("span", { class: "small muted" }, "то"), thenSelect, ...extras),
-            );
-        });
-        return h(
-            "div",
-            {},
-            ...rows,
-            h("button", { class: "btn small", style: { marginTop: "4px" }, onClick: () => { widget.conditions.push({ when: "inCombat", then: "show", value: 30, text: "", color: [1, 0.2, 0.2, 1], alpha: 0.5 }); refreshProps(); changed(); } }, "+ Условие"),
-            h("div", { class: "hint" }, "Условия проверяются по событиям игры и при показе окна; несколько условий применяются по порядку. Показ/скрытие действуют «иначе — наоборот»."),
-        );
-    }
 
-    // ── Общие настройки экрана (команда, пакеты) ──────────────────────────
+    // ── Общие настройки экрана (команда открытия) ─────────────────────────
     const settings = draft.params;
     const slashInput = h("input", { type: "text", value: settings.slash ?? "", placeholder: "например: mywindow" });
     slashInput.addEventListener("input", () => { settings.slash = slashInput.value.replace(/^\/+/, ""); changed(); });
-    settings.packets = settings.packets ?? { enabled: false, opcodeIn: 0, opcodeOut: 0 };
-    const packetsToggle = h("input", { type: "checkbox", checked: Boolean(settings.packets.enabled) });
-    const opIn = h("input", { type: "number", value: settings.packets.opcodeIn ?? 0, min: "0", style: { width: "90px" } });
-    const opOut = h("input", { type: "number", value: settings.packets.opcodeOut ?? 0, min: "0", style: { width: "90px" } });
-    packetsToggle.addEventListener("change", () => { settings.packets.enabled = packetsToggle.checked; changed(); });
-    opIn.addEventListener("input", () => { settings.packets.opcodeIn = Number(opIn.value) || 0; changed(); });
-    opOut.addEventListener("input", () => { settings.packets.opcodeOut = Number(opOut.value) || 0; changed(); });
 
     // ── Панель текстур: распакованы ли ─────────────────────────────────────
     const texturesBanner = h("div", {});
@@ -838,6 +868,14 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
     );
     const snippetPick = h("select", { style: { width: "auto", maxWidth: "100%" } }, h("option", { value: "" }, "+ Вставить заготовку…"), ...SNIPPETS.map((snippet) => h("option", { value: snippet.id }, snippet.label)));
     snippetPick.addEventListener("change", () => { if (snippetPick.value) insertSnippet(snippetPick.value); snippetPick.value = ""; });
+    // Всё, что уже нарисовано в клиенте: элементы FrameXML вставляются как есть,
+    // а штатные окна можно разобрать и посмотреть, из чего они собраны.
+    const blizzardPick = h(
+        "div",
+        { style: { display: "flex", gap: "6px", marginTop: "6px", flexWrap: "wrap" } },
+        h("button", { class: "btn small", title: "Кнопки, флажки, ползунки, вкладки, рамки — из FrameXML самого клиента", onClick: addBlizzardElement }, "🧩 Штатный элемент…"),
+        h("button", { class: "btn small ghost", title: "Посмотреть, из чего собрано штатное окно игры", onClick: () => exploreBlizzardFrame() }, "🔍 Разобрать окно…"),
+    );
     const gridPick = h("select", { style: { width: "auto" }, title: "Привязка к сетке при перетаскивании" }, ...[0, 4, 8, 16].map((step) => h("option", { value: String(step), selected: local.grid === step }, step ? `сетка ${step}` : "без сетки")));
     gridPick.addEventListener("change", () => { local.grid = Number(gridPick.value) || 0; });
     const bgInput = h("input", { type: "file", accept: "image/*", style: { display: "none" } });
@@ -882,14 +920,19 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             ),
             h("div", { class: "field-row" },
                 field("Команда чата (без слэша)", slashInput, "Открывает/закрывает окно: /имя. Пусто — только из кода."),
-                h("div", { class: "field" }, h("label", { class: "title" }, "Обмен с сервером"), h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } }, h("label", { class: "designer-check" }, packetsToggle, " заготовки пакетов"), h("span", { class: "small muted" }, "опкод сервер→клиент"), opIn, h("span", { class: "small muted" }, "клиент→сервер"), opOut), h("div", { class: "hint" }, "В файл логики попадут OnCustomPacket/CreateCustomPacket с этими опкодами; они должны быть уникальны на сервере.")),
+                h(
+                    "div",
+                    { class: "field" },
+                    h("label", { class: "title" }, "Поведение"),
+                    h("div", { class: "hint" }, "Дизайнер отвечает только за вид окна. Щелчки, события игры и обмен пакетами с сервером живут в файле логики addon/<id>.logic.ts: студия заводит там обработчик на каждый элемент и готовые заготовки событий и пакетов."),
+                ),
             ),
             texturesBanner,
         ),
         h(
             "div",
             { class: "designer-body" },
-            h("div", { class: "card designer-side" }, h("div", { class: "section-title" }, "Добавить"), palette, snippetPick, h("div", { class: "section-title" }, "Дерево"), treeHost),
+            h("div", { class: "card designer-side" }, h("div", { class: "section-title" }, "Добавить"), palette, snippetPick, blizzardPick, h("div", { class: "section-title" }, "Дерево"), treeHost),
             h("div", { class: "card designer-center" }, zoom, canvasHost),
             h("div", { class: "card designer-side designer-props" }, propsHost),
         ),
@@ -955,7 +998,7 @@ async function startExtract(banner) {
 // ── Выбор шаблона Blizzard из FrameXML ────────────────────────────────────
 
 /** Модальный выбор шаблона (virtual="true") из каталога клиента; возвращает имя или undefined. */
-export function pickTemplate(type = "") {
+export function pickTemplate(type = "", { full = false } = {}) {
     return modal({
         title: "Шаблон Blizzard (FrameXML клиента)",
         width: "720px",
@@ -972,7 +1015,7 @@ export function pickTemplate(type = "") {
                     }
                     if (status.running) { mount(list, h("div", { class: "muted" }, "Идёт распаковка FrameXML…")); setTimeout(load, 3000); return; }
                     const { items } = await api.frameXmlTemplates(search.value.trim(), typeSelect.value, 200);
-                    mount(list, items.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null, ...items.map((item) => h("div", { class: "result-row", onClick: () => close(item.name) },
+                    mount(list, items.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено") : null, ...items.map((item) => h("div", { class: "result-row", onClick: () => close(full ? item : item.name) },
                         h("div", { class: "grow" }, h("div", {}, item.name), h("div", { class: "small muted" }, `${item.type}${item.inherits ? ` ← ${item.inherits}` : ""}${item.size ? ` · ${item.size.x}×${item.size.y}` : ""} · ${String(item.file ?? "").replace(/^.*[\\/]/, "")}`)))));
                 } catch (error) {
                     mount(list, h("div", { class: "banner warn small" }, error.message));
@@ -990,15 +1033,16 @@ function debounceLocal(callback, delay) { let timer; return (...args) => { clear
 // ── Выбор текстуры ────────────────────────────────────────────────────────
 
 /** Модальный выбор текстуры клиента. Возвращает путь (Interface\...) или undefined. */
-export function pickTexture(current) {
+export function pickTexture(current, moduleName = "") {
     return modal({
-        title: "Текстура из клиента",
+        title: "Текстура",
         width: "820px",
         body: (close) => {
             const grid = h("div", { class: "designer-texture-grid" });
             const search = h("input", { type: "text", placeholder: "Поиск по имени: button, border, background, bar…" });
             const folderSelect = h("select", { style: { width: "auto", maxWidth: "260px" } }, h("option", { value: "" }, "Все папки"));
             const manual = h("input", { type: "text", value: current || "", placeholder: "или введите путь: Interface\\Buttons\\WHITE8X8" });
+            const mine = h("div", {});
             let mode = "popular";
 
             const tile = (path, label, meta) =>
@@ -1009,7 +1053,94 @@ export function pickTexture(current) {
                     h("div", { class: "small" }, label),
                 );
 
+            /** Свои картинки модуля: загрузка PNG (студия сделает BLP) и выбор. */
+            const loadMine = async () => {
+                if (!moduleName) {
+                    mount(mine, h("div", { class: "muted small" }, "Свои картинки появляются у модуля — откройте экран внутри модуля."));
+                    return;
+                }
+                const upload = h("input", { type: "file", accept: "image/png", style: { display: "none" } });
+                upload.addEventListener("change", async () => {
+                    const file = upload.files?.[0];
+                    if (!file) return;
+                    try {
+                        const dataUrl = await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result));
+                            reader.onerror = () => reject(new Error(t("Файл не читается.")));
+                            reader.readAsDataURL(file);
+                        });
+                        const added = await api.addModuleTexture(moduleName, file.name, dataUrl);
+                        for (const warning of added.warnings ?? []) toast(warning, "bad");
+                        toast(t("Картинка добавлена: {1}", { 1: added.path }), "good");
+                        await loadMine();
+                    } catch (error) {
+                        toast(error.message, "bad");
+                    } finally {
+                        upload.value = "";
+                    }
+                });
+
+                let info = { items: [], folder: "", directory: "" };
+                try {
+                    info = await api.moduleTextures(moduleName);
+                } catch (error) {
+                    mount(mine, h("div", { class: "banner warn small" }, error.message));
+                    return;
+                }
+                mount(
+                    mine,
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: "8px", alignItems: "center", marginBottom: "8px", flexWrap: "wrap" } },
+                        upload,
+                        h("button", { class: "btn small primary", onClick: () => upload.click() }, "Загрузить PNG…"),
+                        h("span", { class: "small muted" }, t("Студия сделает BLP и положит его в {1}", { 1: info.directory || "assets модуля" })),
+                    ),
+                    info.items.length === 0
+                        ? h("div", { class: "muted small" }, "Пока пусто. Возьмите PNG со сторонами 64, 128, 256… — клиент понимает только такие размеры.")
+                        : h(
+                              "div",
+                              { class: "designer-texture-grid" },
+                              ...info.items.map((item) =>
+                                  h(
+                                      "div",
+                                      { class: "designer-texture-tile", title: item.path },
+                                      h("div", { class: "designer-texture-thumb", style: { backgroundImage: `url("${textureUrl(item.path)}")` }, onClick: () => close(item.path) }),
+                                      h(
+                                          "div",
+                                          { style: { display: "flex", gap: "4px", alignItems: "center" } },
+                                          h("div", { class: "small grow", onClick: () => close(item.path) }, item.name),
+                                          h(
+                                              "button",
+                                              {
+                                                  class: "btn small ghost",
+                                                  title: "Удалить картинку из модуля",
+                                                  onClick: async () => {
+                                                      try {
+                                                          await api.removeModuleTexture(moduleName, item.name);
+                                                          await loadMine();
+                                                      } catch (error) {
+                                                          toast(error.message, "bad");
+                                                      }
+                                                  },
+                                              },
+                                              "×",
+                                          ),
+                                      ),
+                                  ),
+                              ),
+                          ),
+                );
+            };
+
             const load = async () => {
+                if (mode === "mine") {
+                    mount(grid);
+                    await loadMine();
+                    return;
+                }
+                mount(mine);
                 if (mode === "popular" && !search.value.trim() && !folderSelect.value) {
                     mount(grid, ...POPULAR_TEXTURES.map((entry) => tile(entry.path, entry.label)));
                     return;
@@ -1036,14 +1167,23 @@ export function pickTexture(current) {
                 for (const folder of [...merged.values()].sort((a, b) => a.folder.localeCompare(b.folder))) folderSelect.append(h("option", { value: folder.folder }, `${folder.folder} (${folder.count})`));
             }).catch(() => {});
             load();
+            const tabs = h("div", { class: "chip-row", style: { marginBottom: "8px" } });
+            const drawTabs = () => {
+                const chip = (value, label) =>
+                    h("button", { class: `chip ${mode === value ? "active" : ""}`, onClick: () => { mode = value; search.value = ""; folderSelect.value = ""; drawTabs(); load(); } }, label);
+                mount(tabs, chip("popular", "Популярные"), chip("all", "Все текстуры клиента"), chip("mine", "Мои картинки"));
+            };
+            drawTabs();
+
             return h(
                 "div",
                 {},
-                h("div", { style: { display: "flex", gap: "8px", marginBottom: "8px" } }, search, folderSelect,
-                    h("button", { class: "btn small", onClick: () => { mode = mode === "popular" ? "all" : "popular"; search.value = ""; folderSelect.value = ""; load(); } }, mode === "popular" ? "Все текстуры" : "Популярные")),
+                tabs,
+                h("div", { style: { display: "flex", gap: "8px", marginBottom: "8px" } }, search, folderSelect),
                 grid,
+                mine,
                 h("div", { style: { display: "flex", gap: "8px", marginTop: "10px" } }, manual, h("button", { class: "btn", onClick: () => close(manual.value.trim()) }, "Взять путь")),
-                h("div", { class: "hint" }, "Пути — как в клиенте, без расширения. Свои картинки: положите BLP в modules/<модуль>/assets/Interface/… и укажите такой же путь."),
+                h("div", { class: "hint" }, "Пути — как в клиенте, без расширения. Свою картинку студия сама переведёт в BLP и положит в assets модуля: в игре она появится после build addon и перезапуска клиента."),
             );
         },
     });

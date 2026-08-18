@@ -67,6 +67,7 @@ function defaultForType(field) {
         case "statList":
         case "itemSpells":
         case "sockets":
+        case "goData":
             return [];
         case "select":
             return field.options?.[0]?.value ?? "";

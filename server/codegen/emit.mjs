@@ -149,6 +149,11 @@ export function hasId(value) {
     return isLocalRef(value) || Number(value) > 0;
 }
 
+/** Задано ли число: ноль — тоже значение, а пустое поле формы — нет. */
+export function isNumber(value) {
+    return value !== undefined && value !== null && value !== "" && Number.isFinite(Number(value));
+}
+
 /** Цепочка вызовов: печатает многострочно с отступом, если звеньев больше одного. */
 export function chain(root, calls, indent = "    ") {
     if (calls.length === 0) return `${root};`;

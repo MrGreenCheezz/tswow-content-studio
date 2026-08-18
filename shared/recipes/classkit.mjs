@@ -2,6 +2,7 @@
 // точки сбора для профессии, камни, чары, символы, ездовые.
 
 import { hasRef, numberOr, recipeDefaults, refOr } from "./common.mjs";
+import { TALENT_COLUMNS, TALENT_MAX_ROWS } from "../talents.mjs";
 
 export const CLASS_OPTIONS = [
     { value: 1, key: "WARRIOR", label: "Воин" },
@@ -40,6 +41,17 @@ const ENCHANT_STATS = [
     { value: "DODGE_RATING", label: "Уклонение" },
     { value: "PARRY_RATING", label: "Парирование" },
     { value: "DEFENSE_RATING", label: "Защита" },
+];
+
+/**
+ * Куда класть свои таланты. У класса не может быть больше трёх веток: в окне
+ * талантов клиента ровно три кнопки вкладок, и четвёртая ветка встречает игрока
+ * ошибкой PanelTemplates_UpdateTabs (индексируется несуществующая кнопка).
+ */
+const TALENT_PLACEMENTS = [
+    { value: "extend", label: "Добавить в существующую ветку класса" },
+    { value: "replace", label: "Занять существующую ветку: своё имя, иконка и таланты вместо штатных" },
+    { value: "new", label: "Создать новую ветку (только если у класса меньше трёх)" },
 ];
 
 /** Стандартные типы замков для точек сбора (LockType.dbc). */
@@ -87,7 +99,15 @@ export const CLASSKIT_RECIPES = [
         emoji: "🌳",
         fields: [
             { name: "cls", label: "Класс", type: "select", options: CLASS_OPTIONS, default: 1 },
-            { name: "tabIndex", label: "Номер вкладки (0, 1, 2)", type: "number", default: 0, min: 0, max: 2 },
+            {
+                name: "placement",
+                label: "Куда положить таланты",
+                type: "select",
+                options: TALENT_PLACEMENTS,
+                default: "extend",
+                hint: "В клиенте ровно три кнопки вкладок талантов. Четвёртая вкладка у класса ломает окно талантов lua-ошибкой, поэтому по умолчанию таланты добавляются в существующую ветку.",
+            },
+            { name: "tabIndex", label: "Ветка класса (0 — первая, 1 — вторая, 2 — третья)", type: "number", default: 0, min: 0, max: 2 },
             { name: "icon", label: "Иконка вкладки", type: "icon", default: "" },
             { name: "talents", label: "Таланты", type: "talents", default: [] },
         ],
@@ -99,20 +119,23 @@ export const CLASSKIT_RECIPES = [
                 name: entity.name ?? {},
                 comment: "Дерево талантов",
                 cls: numberOr(values.cls, 1),
-                tabIndex: numberOr(values.tabIndex, 0),
+                placement: TALENT_PLACEMENTS.some((option) => option.value === values.placement) ? values.placement : "extend",
+                tabIndex: Math.min(2, Math.max(0, numberOr(values.tabIndex, 0))),
                 icon: values.icon ?? "",
                 talents: (Array.isArray(values.talents) ? values.talents : [])
                     .filter((talent) => talent && hasRef(talent.spell))
                     .slice(0, 40)
+                    // Клетки держим внутри сетки клиента: ряд или колонка за её
+                    // пределами — это поток lua-ошибок во вкладке талантов.
                     .map((talent, index) => ({
                         id: `${entity.id}-talent-${index + 1}`,
                         spell: refOr(talent.spell, 0),
                         ranks: Math.min(5, Math.max(1, numberOr(talent.ranks, 1))),
-                        row: numberOr(talent.row, 0),
-                        column: numberOr(talent.column, 0),
-                        requiresRow: numberOr(talent.requiresRow, -1),
-                        requiresColumn: numberOr(talent.requiresColumn, -1),
-                        requiresRank: Math.max(1, numberOr(talent.requiresRank, 1)),
+                        row: Math.min(TALENT_MAX_ROWS - 1, Math.max(0, numberOr(talent.row, 0))),
+                        column: Math.min(TALENT_COLUMNS - 1, Math.max(0, numberOr(talent.column, 0))),
+                        requiresRow: Math.min(TALENT_MAX_ROWS - 1, Math.max(-1, numberOr(talent.requiresRow, -1))),
+                        requiresColumn: Math.min(TALENT_COLUMNS - 1, Math.max(-1, numberOr(talent.requiresColumn, -1))),
+                        requiresRank: Math.min(5, Math.max(1, numberOr(talent.requiresRank, 1))),
                     })),
             };
         },

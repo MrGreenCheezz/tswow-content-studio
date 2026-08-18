@@ -134,6 +134,57 @@ export async function confirmDialog(title, text, okLabel = "Да") {
 }
 
 /** Ленивый ввод с задержкой — для поиска. */
+/**
+ * Кнопка с выпадающим меню: редкие действия не занимают место в ряду.
+ * @param {string} label подпись кнопки
+ * @param {Array<{label: string, onClick: Function, danger?: boolean, separator?: boolean}>} items пункты
+ */
+export function menuButton(label, items, { title = "", className = "btn" } = {}) {
+    const anchor = h("div", { class: "menu-anchor" });
+    const button = h("button", { class: className, title }, label);
+    let menu = null;
+
+    const close = () => {
+        menu?.remove();
+        menu = null;
+        document.removeEventListener("click", onOutside, true);
+    };
+    const onOutside = (event) => {
+        if (!anchor.contains(event.target)) close();
+    };
+    button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (menu) {
+            close();
+            return;
+        }
+        menu = h(
+            "div",
+            { class: "menu" },
+            ...items.filter(Boolean).map((item) =>
+                item.separator
+                    ? h("div", { class: "sep" })
+                    : h(
+                          "button",
+                          {
+                              class: item.danger ? "danger" : "",
+                              onClick: () => {
+                                  close();
+                                  item.onClick();
+                              },
+                          },
+                          item.label,
+                      ),
+            ),
+        );
+        anchor.append(menu);
+        document.addEventListener("click", onOutside, true);
+    });
+
+    anchor.append(button);
+    return anchor;
+}
+
 export function debounce(callback, delay = 220) {
     let timer;
     return (...args) => {

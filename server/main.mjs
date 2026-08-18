@@ -4,15 +4,18 @@
 // и небольшой API поверх файлов инсталяции tswow.
 
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize } from "node:path";
 import { currentDataset, listDatasets, loadConfig, looksLikeInstall, saveConfig, STUDIO_ROOT } from "./config.mjs";
 import { buildEntityCatalog, resetEntityCatalog } from "./catalog/entities.mjs";
 import { buildCatalog, resetCatalog } from "./catalog/index.mjs";
-import { resetDbc, searchAreas, searchIcons, searchSpells, spellIconIndex } from "./dbc.mjs";
+import { resetDbc, searchAreas, searchSpells } from "./dbc.mjs";
 import { buildIR, emitEntity, generateModule } from "./codegen/index.mjs";
-import { extractIcons, iconsStatus } from "./icons.mjs";
+import { extractIcons, iconCatalog, iconFileFor, iconFolders, iconsStatus, resetIcons, searchIcons } from "./icons.mjs";
+import { addModuleTexture, moduleTexturePreview, moduleTexturesInfo, removeModuleTexture } from "./assets.mjs";
+import { classTalentTabs } from "./talenttabs.mjs";
+import { displayOfEntry, modelInfo, modelMeshInfo, textureFile } from "./models.mjs";
 import { importEntity } from "./importer.mjs";
 import { KITS, kitById } from "../shared/kits.mjs";
 import { checkReferences, lookup, lookupMany, resetLookups } from "./lookup.mjs";
@@ -129,59 +132,6 @@ const MIME = {
     ".ttf": "font/ttf",
 };
 
-/** Множество номеров иконок, для которых есть PNG в папке иконок (кэш по папке и числу файлов). */
-let iconPngCache = { folder: "", count: -1, set: null, at: 0 };
-function iconPngSet() {
-    const folder = iconsFolder();
-    if (!folder) return null;
-    const now = Date.now();
-    if (iconPngCache.folder === folder && iconPngCache.set && now - iconPngCache.at < 15000) return iconPngCache.set;
-    try {
-        const names = readdirSync(folder);
-        if (iconPngCache.folder === folder && iconPngCache.count === names.length && iconPngCache.set) {
-            iconPngCache.at = now;
-            return iconPngCache.set;
-        }
-        const set = new Set();
-        for (const name of names) {
-            const match = /^(\d+)\.png$/i.exec(name);
-            if (match) set.add(Number(match[1]));
-        }
-        iconPngCache = { folder, count: names.length, set, at: now };
-        return set;
-    } catch {
-        return null;
-    }
-}
-
-/** Путь иконки (в нижнем регистре) → номер иконки, у которой есть PNG (кэш по множеству PNG). */
-let iconAliasCache = { set: null, map: null };
-/** Сброс вместе с остальными справочниками: у другого датасета свой SpellIcon. */
-function resetIconAliases() {
-    iconAliasCache = { set: null, map: null };
-}
-function iconPathAliases(available) {
-    if (iconAliasCache.set === available && iconAliasCache.map) return iconAliasCache.map;
-    const map = new Map();
-    for (const [id, path] of spellIconIndex()) {
-        if (!available.has(id)) continue;
-        const key = String(path).toLowerCase();
-        if (!map.has(key)) map.set(key, id);
-    }
-    iconAliasCache = { set: available, map };
-    return map;
-}
-
-/** Папка с PNG-иконками (необязательная): ищем рядом, если не задана. */
-function iconsFolder() {
-    const config = loadConfig();
-    if (config.iconsPath && existsSync(config.iconsPath)) return config.iconsPath;
-    const candidates = [
-        join(STUDIO_ROOT, "icons"),
-        join(resolve(STUDIO_ROOT, ".."), "WebClient", "public", "icons"),
-    ];
-    return candidates.find((candidate) => existsSync(candidate)) ?? "";
-}
 
 function sendJson(response, status, payload) {
     const body = JSON.stringify(payload && typeof payload === "object" && response.studioLanguage === "en" ? translateMessages(payload) : payload);
@@ -250,6 +200,12 @@ function limitOf(url, fallback, max = 1000) {
     return Math.min(value, max);
 }
 
+/** Сколько результатов пропустить — подгрузка следующей порции в списках поиска. */
+function offsetOf(url) {
+    const value = Math.floor(Number(url.searchParams.get("offset")));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 /**
  * Проверка ссылки. Если справочник не открылся (нет DBC у датасета), ответ
  * «не найдено» был бы неправдой: отвечаем «проверить нельзя» и объясняем причину —
@@ -273,14 +229,14 @@ function studioState() {
             installPath: config.installPath,
             dataset: config.dataset,
             port: config.port,
-            iconsPath: iconsFolder(),
+            iconsPath: iconFolders()[0] ?? "",
             lang: config.lang === "en" ? "en" : "ru",
         },
         installed,
         datasets: installed ? listDatasets(config.installPath).map(({ id, module, name, hasDbc }) => ({ id, module, name, hasDbc })) : [],
         dataset: dataset ? { id: dataset.id, hasDbc: dataset.hasDbc } : undefined,
         modules: installed ? listModules() : [],
-        icons: Boolean(iconsFolder()),
+        icons: iconFolders().length > 0,
     };
 }
 
@@ -308,7 +264,7 @@ const ROUTES = [
             resetCatalog();
             resetEntityCatalog();
             resetDbc();
-            resetIconAliases();
+            resetIcons();
             resetLookups();
             resetSql();
             resetTdb();
@@ -329,32 +285,22 @@ const ROUTES = [
     {
         method: "GET",
         path: /^\/api\/search\/spells$/,
-        handle: (_match, _request, url) => ({
-            items: searchSpells(url.searchParams.get("q") ?? "", limitOf(url, 40)),
-        }),
+        // Ответ — окно выдачи плюс total: интерфейс показывает «показано N из M»
+        // и умеет догрузить остальное (заклинаний в датасете десятки тысяч).
+        handle: (_match, _request, url) => searchSpells(url.searchParams.get("q") ?? "", { limit: limitOf(url, 40), offset: offsetOf(url) }),
     },
     {
         method: "GET",
         path: /^\/api\/search\/areas$/,
-        handle: (_match, _request, url) => ({
-            items: searchAreas(url.searchParams.get("q") ?? "", limitOf(url, 50)),
-        }),
+        handle: (_match, _request, url) => searchAreas(url.searchParams.get("q") ?? "", { limit: limitOf(url, 50), offset: offsetOf(url) }),
     },
     {
         method: "GET",
         path: /^\/api\/search\/icons$/,
-        handle: (_match, _request, url) => {
-            // Ответ дополняем флагом png: есть ли картинка на диске (иначе плитка в выборе была бы пустой)
-            const query = url.searchParams.get("q") ?? "";
-            const items = searchIcons(query, limitOf(url, 120));
-            const available = iconPngSet();
-            // Иконки модулей часто повторяют путь штатных: у них нет своего PNG, но картинку можно взять у тезки
-            const aliases = available ? iconPathAliases(available) : null;
-            return {
-                items: available ? items.map((icon) => ({ ...icon, png: available.has(icon.id), pngId: available.has(icon.id) ? undefined : aliases.get(String(icon.path ?? "").toLowerCase()) })) : items,
-                total: searchIcons(query, Number.MAX_SAFE_INTEGER).length,
-            };
-        },
+        // Каталог — все иконки клиента (а не только те, что есть в SpellIcon.dbc);
+        // у каждой стоит флаг png: есть ли уже распакованная картинка.
+        handle: (_match, _request, url) =>
+            searchIcons(url.searchParams.get("q") ?? "", { limit: limitOf(url, 120, 100000), offset: offsetOf(url) }),
     },
     {
         // Мировая база: живой MySQL по реквизитам node.conf или офлайн-дамп TDB.
@@ -363,6 +309,33 @@ const ROUTES = [
         handle: (match, _request, url) => {
             const kind = { items: "item", creatures: "creature", quests: "quest", gameobjects: "gameobject" }[match[1]];
             return searchWorld(kind, url.searchParams.get("q") ?? "", limitOf(url, 40));
+        },
+    },
+    {
+        // Ветки талантов класса со штатными талантами: редактор показывает занятые клетки.
+        method: "GET",
+        path: /^\/api\/talent-tabs\/(\d+)$/,
+        handle: (match) => classTalentTabs(Number(match[1])),
+    },
+    {
+        // Модель по внешнему виду: имя файла и её текстуры (их студия распакует в PNG).
+        method: "GET",
+        path: /^\/api\/model\/(creature|item|gameobject)\/(\d+)$/,
+        handle: (match) => modelInfo(match[1], Number(match[2])),
+    },
+    {
+        // Геометрия модели для показа в браузере: вершины, подсетки, текстуры.
+        // ?from=entry — номер не внешнего вида, а самой записи мира: так форма
+        // показывает модель объекта-основы, пока свой внешний вид не выбран.
+        method: "GET",
+        path: /^\/api\/model-mesh\/(creature|item|gameobject)\/(\d+)$/,
+        handle: async (match, _request, url) => {
+            const kind = match[1];
+            const number = Number(match[2]);
+            if (url.searchParams.get("from") !== "entry") return modelMeshInfo(kind, number);
+            const display = await displayOfEntry(kind, number);
+            if (!display) return { model: "", mesh: null, note: "У выбранной основы модель не записана." };
+            return { ...(await modelMeshInfo(kind, display)), display, inherited: true };
         },
     },
     {
@@ -604,6 +577,25 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName };
         handle: (match) => buildAddon(decodeURIComponent(match[1])),
     },
     {
+        // Свои картинки модуля: список, добавление (PNG → BLP) и удаление.
+        method: "GET",
+        path: /^\/api\/modules\/([^/]+)\/textures$/,
+        handle: (match) => moduleTexturesInfo(decodeURIComponent(match[1])),
+    },
+    {
+        method: "POST",
+        path: /^\/api\/modules\/([^/]+)\/textures$/,
+        handle: async (match, request) => {
+            const body = await readBody(request);
+            return addModuleTexture(decodeURIComponent(match[1]), body.name, body.dataUrl);
+        },
+    },
+    {
+        method: "DELETE",
+        path: /^\/api\/modules\/([^/]+)\/textures\/([^/]+)$/,
+        handle: (match) => removeModuleTexture(decodeURIComponent(match[1]), decodeURIComponent(match[2])),
+    },
+    {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/addon\/validate$/,
         handle: (match) => typecheckAddon(decodeURIComponent(match[1])),
@@ -653,14 +645,37 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName };
 ];
 
 function serveStatic(request, response, url) {
-    const iconMatch = /^\/icons\/(\d+)\.png$/.exec(url.pathname);
+    // Картинка иконки: /icons/spell_fire_flamebolt.png. Номер тоже понимаем —
+    // так лежали PNG в старых наборах (<id>.png), и ссылки на них ещё встречаются.
+    const iconMatch = /^\/icons\/(.+)\.png$/.exec(url.pathname);
     if (iconMatch) {
-        const folder = iconsFolder();
-        if (!folder) {
-            response.writeHead(404).end("no icons");
+        let file = "";
+        try {
+            file = iconFileFor(decodeURIComponent(iconMatch[1]));
+        } catch {
+            file = "";
+        }
+        if (!file) {
+            response.writeHead(404).end("no icon");
             return true;
         }
-        sendFile(response, join(folder, `${iconMatch[1]}.png`));
+        sendFile(response, file);
+        return true;
+    }
+
+    // Текстура модели: /model-texture/Creature/Wolf/Wolf.png — распаковывается по запросу
+    if (url.pathname.startsWith("/model-texture/")) {
+        let file = "";
+        try {
+            file = textureFile(decodeURIComponent(url.pathname.slice("/model-texture/".length)).replace(/\//g, "\\"));
+        } catch {
+            file = "";
+        }
+        if (!file) {
+            response.writeHead(404).end("no texture");
+            return true;
+        }
+        sendFile(response, file);
         return true;
     }
 
@@ -668,7 +683,9 @@ function serveStatic(request, response, url) {
     if (url.pathname.startsWith("/ui/")) {
         let file = "";
         try {
-            file = uiFileFor(decodeURIComponent(url.pathname.slice(4)));
+            const wanted = decodeURIComponent(url.pathname.slice(4));
+            // Своих картинок модуля в клиенте ещё нет — предпросмотр берём из кэша студии.
+            file = uiFileFor(wanted) || moduleTexturePreview(wanted.replace(/\//g, "\\"));
         } catch {
             file = "";
         }
@@ -780,7 +797,7 @@ function start() {
         setTimeout(() => {
             try {
                 buildCatalog();
-                spellIconIndex();
+                iconCatalog();
             } catch (error) {
                 console.warn(`[студия] справочники пока недоступны: ${error.message}`);
             }

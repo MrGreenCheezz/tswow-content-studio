@@ -32,7 +32,7 @@ export const UI_TEXTURES_ROOT = join(STUDIO_ROOT, "cache", "ui");
 const INDEX_FILE = join(UI_TEXTURES_ROOT, "index.json");
 /** Временные папки: рабочая для распаковки и отдельная для чтения listfile. */
 const TEMP_ROOT = join(STUDIO_ROOT, "cache", "ui.tmp");
-const LIST_ROOT = join(STUDIO_ROOT, "cache", "mpqlist");
+export const LIST_ROOT = join(STUDIO_ROOT, "cache", "mpqlist");
 
 /** Папки Interface\, которые не распаковываем: иконки берёт icons.mjs, тайлы карт мира (WorldMap\<континент>\…), заставки — не про UI аддонов. */
 const SKIPPED_FOLDERS = /^interface\\(icons\\|worldmap\\[^\\]+\\|glues\\|cinematics\\)/i;
@@ -115,7 +115,7 @@ export function listClientArchives(clientPath) {
  * хардлинком на архив (файлы на одном томе — копировать гигабайты не нужно).
  * @returns {string[]|null} строки списка или null, если архив прочитать не удалось
  */
-function readArchiveListfile(archive) {
+export function readArchiveListfile(archive) {
     const dataDir = join(LIST_ROOT, "Data");
     const outDir = join(LIST_ROOT, "out");
     rmSync(LIST_ROOT, { recursive: true, force: true });

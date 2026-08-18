@@ -1075,33 +1075,72 @@ const CONDITION_TESTS = {
     inInstance: () => "insideInstance()",
 };
 
-/** Файл логики, который создаётся один раз и дальше принадлежит человеку. */
-export function emitLogicStub(ir, screenName, handlers, moduleName) {
+/**
+ * Файл логики, который создаётся один раз и дальше принадлежит человеку.
+ *
+ * Дизайнер отвечает только за вид окна, поэтому всё поведение живёт здесь — и
+ * файл сразу содержит перечень элементов, готовые обработчики, пример подписки
+ * на события игры и заготовку обмена пакетами с сервером. Примеры записаны
+ * комментариями: файл компилируется как есть, а нужное раскомментируется.
+ */
+export function emitLogicStub(ir, screenName, handlers, moduleName, widgets = []) {
+    const variable = variableName(screenName);
     const slash = String(ir.slash || "").replace(/^\/+/, "").replace(/[^A-Za-z0-9_-]/g, "").toLowerCase();
     const upper = (slash || screenName).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+
+    // Человеческие имена виджетов — из макета: в списке элементов они понятнее id.
+    const names = new Map();
+    if (ir.screen) walkWidgets(ir.screen, (widget) => names.set(widget.id, widget.name || ""));
+    const elementLines = widgets.map((widget) => {
+        const label = widget.id === "root" ? "окно" : names.get(widget.id) || WIDGET_LABELS[widget.type] || widget.type;
+        return ` *   ${variable}.${widget.variable}${" ".repeat(Math.max(1, 22 - widget.variable.length))}— ${commentText(label)}`;
+    });
+
     const lines = [
         `// Логика экрана «${commentText(ir.name?.ru || screenName)}». Этот файл создан студией ОДИН РАЗ и`,
-        "// больше не перезаписывается: пишите поведение здесь, а макет правьте в дизайнере —",
+        "// больше не перезаписывается: пишите поведение здесь, а вид правьте в дизайнере —",
         `// он пересобирает только generated/ui/${screenName}.ts.`,
         "",
         `import { create${screenName} } from "./generated/ui/${screenName}";`,
         "",
-        `export const ${variableName(screenName)} = create${screenName}({`,
+    ];
+
+    if (elementLines.length > 0) {
+        lines.push("/**", " * Элементы экрана. Внутри обработчиков они доступны как ui.<имя>,", " * снаружи — как поля экрана:", ...elementLines, " */");
+    }
+
+    lines.push(
+        `export const ${variable} = create${screenName}({`,
         "    onShow: (ui) => {",
         "        // окно открылось: например, запросить данные у сервера",
+        "    },",
+        "    onHide: (ui) => {",
+        "        // окно закрылось",
         "    },",
         ...handlers.slice(0, 40).flatMap((handler) => [`    ${handler.name}: (ui) => {`, `        // ${commentText(handler.comment)}`, `        print("${handler.name}");`, "    },"]),
         "});",
         "",
-    ];
+    );
+
     if (slash) {
         lines.push(
             `// Открыть/закрыть окно командой /${slash}`,
             `_G["SLASH_${upper}1"] = "/${slash}";`,
-            `SlashCmdList["${upper}"] = () => ${variableName(screenName)}.toggle();`,
+            `SlashCmdList["${upper}"] = () => ${variable}.toggle();`,
             "",
         );
     }
+
+    lines.push(
+        "// ── События игры ───────────────────────────────────────────────────────────",
+        "// Экран сам ни на что не подписан. Нужное событие — раскомментируйте и допишите:",
+        `// ${variable}.root.RegisterEvent("PLAYER_TARGET_CHANGED" as any);`,
+        `// ${variable}.root.SetScript("OnEvent", (_frame, event) => {`,
+        '//     if (event === "PLAYER_TARGET_CHANGED") print("цель сменилась");',
+        "// });",
+        "",
+    );
+
     if (ir.packets?.enabled) {
         const opIn = num(ir.packets.opcodeIn, 0);
         const opOut = num(ir.packets.opcodeOut, 0);
@@ -1121,12 +1160,50 @@ export function emitLogicStub(ir, screenName, handlers, moduleName) {
             "// Ответ сервера: прочитать поля в том же порядке, в каком их пишет livescript",
             `OnCustomPacket(OP_${upper}_STATE, (packet) => {`,
             "    const value = packet.ReadDouble();",
-            `    // например: ${variableName(screenName)}.someBar.SetValue(value);`,
+            `    // например: ${variable}.someBar.SetValue(value);`,
             `    print("${screenName}: получено " + value);`,
             "});",
             "",
         );
+    } else {
+        lines.push(
+            "// ── Обмен с сервером (livescripts) через свои пакеты ────────────────────",
+            "// Опкоды должны быть уникальны на весь сервер: выберите свободные числа и",
+            "// используйте те же самые в livescript модуля.",
+            `// export const OP_${upper}_REQUEST = 0; // клиент → сервер`,
+            `// export const OP_${upper}_STATE = 0;   // сервер → клиент`,
+            "//",
+            `// export function request${screenName}(value: number = 0): void {`,
+            `//     const packet = CreateCustomPacket(OP_${upper}_REQUEST, 0);`,
+            "//     packet.WriteDouble(value);",
+            "//     packet.Send();",
+            "// }",
+            "//",
+            "// Ответ сервера: поля читаются в том же порядке, в каком их пишет livescript.",
+            `// OnCustomPacket(OP_${upper}_STATE, (packet) => {`,
+            "//     const value = packet.ReadDouble();",
+            `//     print("${screenName}: получено " + value);`,
+            "// });",
+            "",
+        );
     }
+
     lines.push(`// Модуль: ${moduleName}`);
     return lines.join("\n") + "\n";
 }
+
+/** Как называть элемент в списке, если человек не дал ему имени. */
+const WIDGET_LABELS = {
+    Frame: "рамка",
+    Texture: "картинка",
+    Text: "надпись",
+    Button: "кнопка",
+    CheckButton: "флажок",
+    EditBox: "поле ввода",
+    StatusBar: "полоса",
+    ItemButton: "ячейка предмета",
+    DropDown: "выпадающий список",
+    Model: "модель",
+    Slider: "ползунок",
+    ScrollFrame: "область прокрутки",
+};
