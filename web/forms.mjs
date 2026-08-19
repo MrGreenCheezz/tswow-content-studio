@@ -414,7 +414,8 @@ export function renderField(field, values, onChange, ctx) {
                     { key: "z", label: "Z", type: "number" },
                     { key: "o", label: "Поворот", type: "number" },
                 ],
-                hint: "Координаты можно узнать в игре командой .gps (нужны права GM).",
+                onMap: true,
+                hint: "Кнопка с картой ставит точку щелчком по карте зоны и подставляет Z — высоту земли из карт высот датасета. Под постройками земля лежит ниже пола, такие точки уточняйте в игре командой .gps.",
             });
 
         case "patrolPoints":
@@ -429,7 +430,8 @@ export function renderField(field, values, onChange, ctx) {
                     { key: "o", label: "Поворот", type: "number" },
                     { key: "delay", label: "Пауза, с", type: "number" },
                 ],
-                hint: "Существо обходит точки по кругу. Если точки появления не заданы, оно появится в первой точке маршрута.",
+                onMap: true,
+                hint: "Существо обходит точки по кругу. Если точки появления не заданы, оно появится в первой точке маршрута. Место каждой точки можно ткнуть на карте.",
             });
 
         case "itemList":
@@ -850,6 +852,29 @@ function renderRowList(field, values, onChange, spec) {
                         cell(entry, column),
                     ),
                 ),
+                // Точку появления удобнее ткнуть на карте, чем вводить числами.
+                spec.onMap
+                    ? h(
+                          "button",
+                          {
+                              class: "btn small",
+                              title: "Выбрать место щелчком по карте зоны",
+                              onClick: async () => {
+                                  const { pickWorldPoint } = await import("./mappicker.mjs");
+                                  const point = await pickWorldPoint({ map: entry.map, x: entry.x, y: entry.y, z: entry.z, o: entry.o });
+                                  if (!point) return;
+                                  // Высоту и поворот перезаписываем только когда они известны: у
+                                  // несобранного куска мира и у дырок в рельефе высоты нет, а поворот
+                                  // человек мог и не трогать — прежнее значение полезнее нуля.
+                                  Object.assign(entry, { map: point.map, x: point.x, y: point.y });
+                                  if (Number.isFinite(point.z)) entry.z = point.z;
+                                  if (Number.isFinite(point.o)) entry.o = Math.round(point.o * 1000) / 1000;
+                                  onChange();
+                              },
+                          },
+                          "🗺",
+                      )
+                    : null,
                 h(
                     "button",
                     {

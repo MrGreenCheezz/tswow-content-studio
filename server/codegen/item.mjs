@@ -1,7 +1,7 @@
 // Печать кода предметов из промежуточного описания (IR).
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { enumKey, idOf, Writer } from "./emit.mjs";
+import { entryExpression, enumKey, idOf, modifyBanner, Writer } from "./emit.mjs";
 
 const RANDOM_STAT_RU = { STRENGTH: "к силе", AGILITY: "к ловкости", STAMINA: "к выносливости", INTELLECT: "к интеллекту", SPIRIT: "к духу", HEALTH: "к здоровью", MANA: "к мане", MELEE_HIT: "к меткости", DODGE_RATING: "к уклонению", PARRY_RATING: "к парированию", DEFENSE_RATING: "к защите" };
 
@@ -14,7 +14,11 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
     writer.banner(ir.name?.ru || ir.id, ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
-    if (ir.key) {
+    if (ir.key && ir.edit) {
+        // Ключ — это пара новых записей, существующий предмет так не поправить.
+        warnings.push(`«${ir.name?.ru || ir.id}»: ключ создаёт пару «предмет + заклинание», поэтому в режиме правки он пропущен — правятся только обычные поля.`);
+    }
+    if (ir.key && !ir.edit) {
         // Ключ — это пара «предмет + заклинание с эффектом OPEN_LOCK»: клиент сам применяет
         // ключ, когда игрок щёлкает по запертому объекту. std.Keys создаёт обе записи.
         const keyVar = `${variable}_KEY`;
@@ -23,7 +27,8 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
         // Отрицательное число зарядов = предмет исчезает, когда заряды кончились (положительное — остаётся пустышкой)
         if (ir.key.charges > 0) writer.line(`${keyVar}.Charges.Raw.set(-${ir.key.charges});`);
     } else {
-        writer.line(`export const ${variable} = std.Items.create(${createArgs.join(", ")});`);
+        modifyBanner(ir, writer);
+        writer.line(`export const ${variable} = ${entryExpression(ir, "std.Items", createArgs)};`);
     }
     writer.blank();
 

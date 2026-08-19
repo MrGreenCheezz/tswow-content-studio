@@ -3,7 +3,8 @@
 // (текстуры и надписи) собраны и упорядочены по слоям, шрифты надписей разрешены по цепочкам <Font>,
 // строки text="KEY" подставлены из GlobalStrings.lua.
 //
-// Источник — распакованные исходники FrameXML (см. framexml.mjs): каталог cache/framexml/catalog.json
+// Источник — распакованные исходники FrameXML (frameXmlRoot() в framexml.mjs: сначала
+// <датасет>/luaxml_source, иначе свой кэш): каталог cache/framexml/catalog.json
 // даёт имена шаблонов, штатных окон и шрифтов вместе с файлами, а сами XML-деревья разбираются
 // лениво и кэшируются по файлу. Вложенные именованные фреймы (ActionButton1, PlayerFrameHealthBar…)
 // в каталоге отсутствуют: они попадают в индекс по мере разрешения деревьев, а при промахе
@@ -18,12 +19,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-    FRAMEXML_ROOT,
     bool,
     catalogHooks,
     child,
     childrenOf,
     frameXmlCatalog,
+    frameXmlRoot,
     num,
     parseAnchors,
     parseBackdrop,
@@ -117,7 +118,7 @@ function loadedFiles() {
     const loaded = new Set();
     const queue = [];
     const enqueueToc = (dir, tocName) => {
-        const abs = join(FRAMEXML_ROOT, ...dir.split("\\"), tocName);
+        const abs = join(frameXmlRoot(), ...dir.split("\\"), tocName);
         if (!existsSync(abs)) return;
         try {
             for (const line of readText(abs).split(/\r?\n/)) {
@@ -131,7 +132,7 @@ function loadedFiles() {
     };
     enqueueToc("Interface\\FrameXML", "FrameXML.toc");
     try {
-        const addons = join(FRAMEXML_ROOT, "Interface", "AddOns");
+        const addons = join(frameXmlRoot(), "Interface", "AddOns");
         for (const entry of existsSync(addons) ? readdirSync(addons, { withFileTypes: true }) : []) {
             if (!entry.isDirectory()) continue;
             for (const file of readdirSync(join(addons, entry.name))) {
@@ -208,7 +209,7 @@ function document(file) {
     if (cache.docs.has(key)) return cache.docs.get(key);
     let root = { name: "#document", attrs: {}, children: [] };
     try {
-        const abs = join(FRAMEXML_ROOT, ...String(file).split("\\"));
+        const abs = join(frameXmlRoot(), ...String(file).split("\\"));
         if (existsSync(abs)) root = parseXml(readText(abs));
     } catch {
         /* нечитаемый файл — считаем пустым */
@@ -356,7 +357,7 @@ export function globalStrings() {
     freshCatalog();
     if (cache.strings) return cache.strings;
     const strings = new Map();
-    const file = join(FRAMEXML_ROOT, "Interface", "FrameXML", "GlobalStrings.lua");
+    const file = join(frameXmlRoot(), "Interface", "FrameXML", "GlobalStrings.lua");
     if (existsSync(file)) {
         try {
             for (const line of readText(file).split(/\r?\n/)) {

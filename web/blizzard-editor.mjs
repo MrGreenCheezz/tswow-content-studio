@@ -12,11 +12,11 @@
 
 import { api } from "./api.mjs";
 import { pickIcon } from "./pickers.mjs";
-import { h, mount, toast } from "./ui.mjs";
+import { confirmDialog, debounce, h, modal, mount, plain, remount, toast } from "./ui.mjs";
 import {
     ANCHOR_POINTS, ANCHOR_RU, BLIZZARD_ADDITION_ACTIONS, BLIZZARD_ADDITION_PRESETS, BLIZZARD_ADDITION_TYPES,
-    BLIZZARD_BUILTIN_ACTIONS, BLIZZARD_FRAMES, FONT_FILES, FONT_OBJECTS, LAYERS, MICRO_BUTTON_HIGHLIGHT,
-    MICRO_BUTTON_TEXTURES, SCREEN, anchorRect, blizzardElementLabel, newAddition, newAdditionId, pascalCase, pointOffset,
+    BLIZZARD_BUILTIN_ACTIONS, BLIZZARD_FRAMES, BLIZZARD_FRAME_BLOCK, FONT_FILES, FONT_OBJECTS, LAYERS, MICRO_BUTTON_HIGHLIGHT,
+    MICRO_BUTTON_TEXTURES, SCREEN, anchorRect, blizzardElementLabel, blizzardFramesOf, newAddition, newAdditionId, pascalCase, pointOffset,
 } from "/shared/ui-model.mjs";
 import { injectFonts } from "./uipreview.mjs";
 import { listTreeElements, renderBlizzardTree, solveRect, textStyle, textureDom } from "./blizzard-preview.mjs";
@@ -29,11 +29,44 @@ const TEMPLATE_NAMES = ["BuffButtonTemplate"];
 const AUX_FRAMES = ["ConsolidatedBuffs"];
 
 /** Деревья штатных окон из /api/framexml/trees (грузятся один раз на сессию). */
-const trees = { state: "idle", byName: new Map(), templates: {}, error: "" };
+const trees = { state: "idle", byName: new Map(), templates: {}, error: "", missing: new Set() };
 let treesPromise = null;
-export function loadTrees() {
-    if (treesPromise) return treesPromise;
-    treesPromise = (async () => {
+
+/**
+ * Догрузка деревьев для окон, добавленных человеком.
+ *
+ * Имена, которых в клиенте не нашлось, запоминаем в missing — иначе каждая перерисовка
+ * снова просила бы сервер их поискать. Спрашиваем только при готовом каталоге: пока
+ * FrameXML не распакован, «не нашлось» означало бы всего лишь «ещё не распаковано».
+ */
+async function ensureTrees(names) {
+    const wanted = [...new Set(names)].filter((name) => name && !trees.byName.has(name) && !trees.missing.has(name));
+    if (wanted.length === 0) return;
+    try {
+        const { trees: loaded } = await api.frameXmlTrees(wanted);
+        for (const name of wanted) {
+            const tree = loaded?.[name];
+            if (tree) trees.byName.set(name, tree);
+            else trees.missing.add(name);
+        }
+    } catch {
+        /* сеть отвалилась — покажем окно боксом, в следующий раз попробуем снова */
+    }
+}
+
+/**
+ * Деревья штатных окон. Базовый набор грузится один раз на сессию, а имена из
+ * аргумента догружаются поверх: список окон в редакторе больше не фиксирован.
+ */
+export async function loadTrees(names = []) {
+    if (!treesPromise) treesPromise = loadBaseTrees();
+    await treesPromise;
+    if (trees.state === "ready") await ensureTrees(names);
+    return trees;
+}
+
+function loadBaseTrees() {
+    return (async () => {
         trees.state = "loading";
         try {
             const status = await api.frameXmlStatus();
@@ -57,7 +90,6 @@ export function loadTrees() {
         }
         return trees;
     })();
-    return treesPromise;
 }
 
 const numberOr = (value, fallback) => (value === undefined || value === null || value === "" || Number.isNaN(Number(value)) ? fallback : Number(value));
@@ -129,10 +161,33 @@ const TYPE_RU = { Texture: "текстура", FontString: "надпись", Sta
 export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loadCatalog, pickTexture, checkTextures }) {
     injectFonts();
     draft.params.tweaks = Array.isArray(draft.params.tweaks) ? draft.params.tweaks : [];
+    draft.params.frames = Array.isArray(draft.params.frames) ? draft.params.frames : [];
     const tweaks = draft.params.tweaks;
+
+    /**
+     * Окна, доступные для правки: три десятка привычных плюс добавленные человеком.
+     * Пересобирается после каждого добавления и удаления — сам список хранится
+     * в черновике, поэтому переживает и перезапуск студии, и передачу модуля.
+     */
+    let frames = blizzardFramesOf(draft.params);
+    const rebuildFrames = () => { frames = blizzardFramesOf(draft.params); };
+    const frameFor = (name) => frames.find((entry) => entry.name === name) ?? frames[0];
+
+    // Правка окна, которого нет в списке: так выглядят черновики, сделанные до появления
+    // добавленных окон, и записи, пришедшие из чужого модуля. Без усыновления такая правка
+    // не видна в редакторе, но продолжает попадать в собранный аддон.
+    const orphans = draft.params.tweaks.filter((tweak) => tweak?.name && !frames.some((frame) => frame.name === tweak.name));
+    if (orphans.length > 0) {
+        for (const tweak of orphans) {
+            draft.params.frames.push({ name: tweak.name, label: tweak.label || tweak.name, size: [200, 100], unknownSize: true, point: tweak.point || "CENTER", x: 0, y: 0, onDemand: true });
+        }
+        rebuildFrames();
+        onChange({ silent: true });
+    }
+
     /** Пустая правка окна: живёт в памяти, в черновик попадает только через syncTweak. */
     const blankTweak = (name) => {
-        const frame = BLIZZARD_FRAMES.find((entry) => entry.name === name);
+        const frame = frames.find((entry) => entry.name === name);
         return { name, hide: false, move: false, scale: 1, alpha: 1, point: frame?.point ?? "TOPLEFT", x: frame?.x ?? 0, y: frame?.y ?? 0, barTexture: "", elements: {} };
     };
     const tweakFor = (name) => tweaks.find((entry) => entry.name === name);
@@ -182,7 +237,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
     // Выбор помним между перерисовками одного черновика; при переходе к другому — сбрасываем
     const draftKey = draft.kind + ":" + (draft.id ?? "") + ":" + (draft.params.mode ?? "");
     if (local.blizzardDraftKey !== draftKey) { local.blizzardDraftKey = draftKey; local.blizzardSelected = ""; local.blizzardElement = ""; }
-    let selected = local.blizzardSelected || BLIZZARD_FRAMES[0].name;
+    let selected = local.blizzardSelected || frames[0].name;
     let selectedElement = local.blizzardElement || "";
     const changed = () => onChange({ silent: true });
 
@@ -191,10 +246,12 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
     const elementsHost = h("div", {});
     const propsHost = h("div", {});
     const banner = h("div", {});
-    const refreshCanvas = () => mount(canvasHost, buildCanvas());
-    const refreshList = () => mount(listHost, ...buildList());
-    const refreshElements = () => mount(elementsHost, ...buildElements());
-    const refreshProps = () => mount(propsHost, ...buildProps());
+    // remount вместо mount: щелчок по строке списка частей сам же его и перерисовывает,
+    // и без сохранения прокрутки список уезжает в начало прямо под рукой.
+    const refreshCanvas = () => remount(canvasHost, buildCanvas());
+    const refreshList = () => remount(listHost, ...buildList());
+    const refreshElements = () => remount(elementsHost, ...buildElements());
+    const refreshProps = () => remount(propsHost, ...buildProps());
     const refreshAll = () => { refreshCanvas(); refreshList(); refreshElements(); refreshProps(); };
     const select = (name, element = "") => { selected = name; selectedElement = element; local.blizzardSelected = name; local.blizzardElement = element; refreshAll(); };
     const selectElement = (element) => { selectedElement = element; local.blizzardElement = element; refreshCanvas(); refreshElements(); refreshProps(); };
@@ -212,7 +269,9 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
         return Math.max(0.3, Math.min(1, (width - 12) / SCREEN.width));
     }
     const treeOf = (name) => trees.byName.get(name) ?? null;
-    const skipNames = new Set(BLIZZARD_FRAMES.map((frame) => frame.name));
+    // Раньше это была константа, и добавленное окно попадало в неё только после
+    // перезахода в редактор: до тех пор оно рисовалось дважды — само и внутри родителя.
+    const skipNamesNow = () => new Set(frames.map((frame) => frame.name));
     /** Прямоугольники последней отрисовки (корни и все именованные части) — для перетаскивания. */
     let lastRects = null;
 
@@ -251,7 +310,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
             const rect = solveRect(tree, SCREEN_RECT, rects, { size: tree.size ?? { x: 1, y: 1 }, allowUnanchored: true });
             if (rect) rects.set(aux.toLowerCase(), rect);
         }
-        for (const frame of BLIZZARD_FRAMES) {
+        for (const frame of frames) {
             const tweak = tweakFor(frame.name);
             const { rect, point, tree } = rootRect(frame, tweak, rects);
             rects.set(frame.name.toLowerCase(), rect);
@@ -261,7 +320,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
             const active = isTweakActive(tweak);
             const frameScale = numberOr(tweak?.scale, 1) > 0 ? numberOr(tweak?.scale, 1) : 1;
             const origin = pointOffset(point, rect.width, rect.height);
-            const parentTweak = tree?.parentName ? tweakFor(BLIZZARD_FRAMES.find((entry) => entry.name.toLowerCase() === String(tree.parentName).toLowerCase())?.name ?? "") : null;
+            const parentTweak = tree?.parentName ? tweakFor(frames.find((entry) => entry.name.toLowerCase() === String(tree.parentName).toLowerCase())?.name ?? "") : null;
             const hidden = Boolean(tweak?.hide || parentTweak?.hide);
             const style = { position: "absolute", left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px`, opacity: hidden ? 0.3 : Math.max(0.25, numberOr(tweak?.alpha, 1)) };
             if (frameScale !== 1) { style.transform = `scale(${frameScale})`; style.transformOrigin = `${origin.x}px ${origin.y}px`; }
@@ -295,7 +354,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
                 },
             });
             if (tree) {
-                node.append(renderBlizzardTree(tree, { rect, rects, elements: tweak?.elements ?? null, selectedElement: frame.name === selected ? selectedElement : "", barTexture: tweak?.barTexture ?? "", barNames: frame.bars ?? [], templates: trees.templates, skipNames: new Set([...skipNames].filter((name) => name !== frame.name)) }));
+                node.append(renderBlizzardTree(tree, { rect, rects, elements: tweak?.elements ?? null, selectedElement: frame.name === selected ? selectedElement : "", barTexture: tweak?.barTexture ?? "", barNames: frame.bars ?? [], templates: trees.templates, skipNames: new Set([...skipNamesNow()].filter((name) => name !== frame.name)) }));
             }
             // Свои элементы рисуем поверх дерева: их якоря могут ссылаться на любую его часть,
             // а прямоугольники частей renderBlizzardTree уже сложил в rects.
@@ -309,7 +368,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
         lastRects = rects;
         const frameStyle = { width: `${SCREEN.width * scale}px`, height: `${SCREEN.height * scale}px` };
         if (local.background) Object.assign(frameStyle, { backgroundImage: `url("${local.background}")`, backgroundSize: "100% 100%" });
-        return h("div", { class: "designer-canvas-scroll" }, h("div", { class: "designer-canvas-frame", style: frameStyle }, screen));
+        return h("div", { class: "designer-canvas-scroll", dataset: { scrollKey: "blizzard-canvas" } }, h("div", { class: "designer-canvas-frame", style: frameStyle }, screen));
     }
 
     function startDrag(frame, event, scale, elementName) {
@@ -448,26 +507,158 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
     /** Прямоугольники всех корней (для расчёта относительных якорей при перетаскивании). */
     function collectRects() {
         const rects = new Map();
-        for (const frame of BLIZZARD_FRAMES) {
+        for (const frame of frames) {
             const { rect } = rootRect(frame, tweakFor(frame.name), rects);
             rects.set(frame.name.toLowerCase(), rect);
         }
         return rects;
     }
 
+    /** Каталог всех окон клиента: грузится один раз за сессию, по первому «Добавить окно». */
+    const frameCatalog = { loaded: false, items: [] };
+
+    /**
+     * Выбор любого окна клиента.
+     *
+     * Имена окон приходят из клиента, поэтому в разметке идут через plain(): h() прогоняет
+     * строки через словарь, и окно с именем вроде «Все» подменилось бы переводом.
+     */
+    const pickFrame = async () => {
+        if (!frameCatalog.loaded) {
+            try {
+                const answer = await api.frameXmlFrames();
+                frameCatalog.items = (answer.items ?? []).filter((entry) => entry.name && !BLIZZARD_FRAME_BLOCK.has(entry.name));
+                frameCatalog.loaded = true;
+            } catch (error) {
+                toast(error.message, "bad");
+                return;
+            }
+        }
+        const chosen = await modal({
+            title: "Окно клиента",
+            width: "min(720px, 96vw)",
+            body: (close) => {
+                const search = h("input", { type: "text", placeholder: "Поиск: merchant, bank, quest…" });
+                const list = h("div", { class: "result-list", style: { maxHeight: "56vh", overflowY: "auto", marginTop: "8px" } });
+                const draw = () => {
+                    const query = search.value.trim().toLowerCase();
+                    const taken = new Set(frames.map((frame) => frame.name.toLowerCase()));
+                    const found = frameCatalog.items.filter(
+                        (entry) => !query || entry.name.toLowerCase().includes(query) || String(entry.addon || "").toLowerCase().includes(query),
+                    );
+                    if (found.length === 0) {
+                        mount(list, h("div", { class: "muted small" }, "Ничего не найдено"));
+                        return;
+                    }
+                    mount(
+                        list,
+                        ...found.slice(0, 200).map((entry) => {
+                            const already = taken.has(entry.name.toLowerCase());
+                            const size = entry.size?.x && entry.size?.y
+                                ? `${Math.round(entry.size.x)}×${Math.round(entry.size.y)}`
+                                : entry.setAllPoints
+                                  ? "во весь экран"
+                                  : "размер не указан";
+                            return h(
+                                "div",
+                                {
+                                    class: "result-row",
+                                    onClick: () => {
+                                        if (already) {
+                                            select(entry.name);
+                                            close(null);
+                                            return;
+                                        }
+                                        close(entry);
+                                    },
+                                },
+                                plain("div", { class: "grow" }, entry.name),
+                                h("div", { class: "muted small" }, already ? "уже в списке" : `${size}${entry.addon ? " · подгружаемое" : ""}`),
+                            );
+                        }),
+                        found.length > 200 ? h("div", { class: "muted small" }, t("Показано 200 из {1} — уточните запрос.", { 1: found.length })) : null,
+                    );
+                };
+                search.addEventListener("input", debounce(draw, 160));
+                draw();
+                return h(
+                    "div",
+                    {},
+                    h("div", { class: "hint" }, "Любое верхнеуровневое окно клиента: торговец, банк, почта, журнал заданий. Добавленное окно рисуется на схеме только когда выбрано."),
+                    search,
+                    list,
+                );
+            },
+            footer: (close) => [h("button", { class: "btn", onClick: () => close(null) }, "Отмена")],
+        });
+        if (chosen) addFrame(chosen);
+    };
+
+    /** Добавляет окно клиента в список редактора и в черновик — чтобы выбор не потерялся. */
+    const addFrame = (entry) => {
+        // Размер и якорь берём из XML клиента тем же правилом, каким уточняются зашитые окна.
+        const size = entry.size?.x > 0 && entry.size?.y > 0 ? [Math.round(entry.size.x), Math.round(entry.size.y)] : entry.setAllPoints ? [SCREEN.width, SCREEN.height] : null;
+        const parentIsScreen = !entry.parent || entry.parent.toLowerCase() === "uiparent";
+        const anchor = parentIsScreen
+            ? (entry.anchors ?? []).find((item) => item.point && (!item.relativeTo || item.relativeTo === "UIParent" || item.relativeTo === "$parent"))
+            : null;
+        draft.params.frames.push({
+            name: entry.name,
+            label: entry.name,
+            size: size ?? [200, 100],
+            unknownSize: !size,
+            point: anchor?.point ?? "CENTER",
+            x: Number(anchor?.x) || 0,
+            y: Number(anchor?.y) || 0,
+            onDemand: true,
+            addon: entry.addon || "",
+        });
+        rebuildFrames();
+        changed();
+        select(entry.name);
+        // Вид окна приезжает отдельным запросом: до него окно рисуется простым боксом.
+        loadTrees([entry.name]).then(() => refreshAll());
+    };
+
+    /** Убирает добавленное окно вместе с его правками. */
+    const removeFrame = async (frame) => {
+        const ok = await confirmDialog(t("Убрать окно «{1}» из списка?", { 1: frame.name }), "Правки этого окна тоже уйдут из черновика.", "Убрать");
+        if (!ok) return;
+        draft.params.frames = draft.params.frames.filter((raw) => String(raw.name) !== frame.name);
+        const at = tweaks.findIndex((tweak) => tweak.name === frame.name);
+        if (at >= 0) tweaks.splice(at, 1);
+        // Заготовка правки живёт отдельно от черновика: без этого повторное добавление
+        // окна воскресило бы старые значения, которых уже нигде не видно.
+        tweakDrafts.delete(frame.name);
+        rebuildFrames();
+        changed();
+        select(selected === frame.name ? frames[0].name : selected);
+    };
+
     function buildList() {
-        const groups = [...new Set(BLIZZARD_FRAMES.map((frame) => frame.group))];
-        return groups.map((group) =>
-            h("div", {},
-                h("div", { class: "section-title" }, group),
-                ...BLIZZARD_FRAMES.filter((frame) => frame.group === group).map((frame) => {
-                    const tweak = tweakFor(frame.name);
-                    return h("div", { class: `designer-tree-row ${frame.name === selected ? "active" : ""}`, onClick: () => select(frame.name), title: frame.name },
-                        h("span", { class: "designer-tree-icon" }, tweak?.hide ? "🚫" : isTweakActive(tweak) ? "✎" : "•"),
-                        h("span", { class: "grow" }, frame.label));
-                }),
+        const groups = [...new Set(frames.map((frame) => frame.group))];
+        return [
+            ...groups.map((group) =>
+                h("div", {},
+                    h("div", { class: "section-title" }, group),
+                    ...frames.filter((frame) => frame.group === group).map((frame) => {
+                        const tweak = tweakFor(frame.name);
+                        return h("div", { class: `designer-tree-row ${frame.name === selected ? "active" : ""}`, onClick: () => select(frame.name), title: frame.name },
+                            h("span", { class: "designer-tree-icon" }, tweak?.hide ? "🚫" : isTweakActive(tweak) ? "✎" : "•"),
+                            // Подписи зашитых окон переводятся, имена клиента — нет.
+                            frame.custom ? plain("span", { class: "grow" }, frame.label) : h("span", { class: "grow" }, frame.label),
+                            frame.custom
+                                ? h("button", {
+                                      class: "btn small ghost",
+                                      title: "Убрать окно из списка",
+                                      onClick: (event) => { event.stopPropagation(); removeFrame(frame); },
+                                  }, "🗑")
+                                : null);
+                    }),
+                ),
             ),
-        );
+            h("button", { class: "btn small", style: { marginTop: "8px", width: "100%" }, onClick: () => pickFrame() }, "✚ Добавить окно клиента…"),
+        ];
     }
 
     /** Добавить свой элемент по рецепту и сразу выбрать его. */
@@ -528,7 +719,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
 
     /** Список элементов выбранного окна: имя, тип, правки; клик — выбрать. */
     function buildElements() {
-        const frame = BLIZZARD_FRAMES.find((entry) => entry.name === selected) ?? BLIZZARD_FRAMES[0];
+        const frame = frameFor(selected);
         const tree = treeOf(frame.name);
         const own = buildOwnList(frame);
         const head = h("div", { class: "section-title" }, `Части окна: ${frame.label}`);
@@ -540,7 +731,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
         const tweak = tweakFor(frame.name);
         const filter = h("input", { type: "text", placeholder: "фильтр: имя или «сумк», «микро»…", value: local.blizzardFilter ?? "", class: "small" });
         const onlyChanged = h("input", { type: "checkbox", checked: Boolean(local.blizzardOnlyChanged) });
-        const rows = h("div", { class: "blz-elements" });
+        const rows = h("div", { class: "blz-elements", dataset: { scrollKey: "blz-elements" } });
         const draw = () => {
             const query = filter.value.trim().toLowerCase();
             const items = listTreeElements(tree).filter((item) => {
@@ -659,7 +850,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
     }
 
     function buildProps() {
-        const frame = BLIZZARD_FRAMES.find((entry) => entry.name === selected) ?? BLIZZARD_FRAMES[0];
+        const frame = frameFor(selected);
         // Просмотр свойств ничего не создаёт: правка уходит в черновик из syncTweak
         // после первого настоящего изменения.
         const tweak = tweakDraft(frame.name);
@@ -670,10 +861,40 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
         }
         const found = selectedElement ? findTreeNode(tree, selectedElement) : null;
         if (selectedElement && found) return elementProps(frame, tweak, found);
-        const blocks = [h("div", { class: "designer-props-head" }, h("b", {}, frame.label), h("div", { class: "muted small" }, `${frame.name} · по умолчанию ${frame.point} ${frame.x}, ${frame.y}, ${frame.size[0]}×${frame.size[1]}`))];
+        const blocks = [
+            h(
+                "div",
+                { class: "designer-props-head" },
+                // Подпись добавленного окна — имя из клиента: переводить его нельзя.
+                frame.custom ? plain("b", {}, frame.label) : h("b", {}, frame.label),
+                h("div", { class: "muted small" }, `${frame.name} · по умолчанию ${frame.point} ${frame.x}, ${frame.y}, ${frame.size[0]}×${frame.size[1]}`),
+            ),
+        ];
+        if (frame.custom) {
+            // Название нужно только человеку: в списке слева сотня окон, и «MerchantFrame»
+            // среди них ищется хуже, чем «Торговец».
+            const label = h("input", { type: "text", value: frame.raw?.label ?? frame.name, placeholder: frame.name });
+            label.addEventListener("change", () => {
+                if (!frame.raw) return;
+                frame.raw.label = label.value.trim() || frame.name;
+                rebuildFrames();
+                refreshList();
+                refreshProps();
+                changed();
+            });
+            blocks.push(h("div", { class: "field" }, h("label", { class: "title" }, "Название в списке (только в студии)"), label));
+            if (frame.unknownSize) {
+                blocks.push(h("div", { class: "hint" }, "У этого окна в XML клиента нет размера — на схеме оно показано условным прямоугольником. Правки положения и видимости работают, а размер уточните в игре."));
+            }
+            if (frame.addon) {
+                blocks.push(h("div", { class: "hint" }, t("Окно живёт в аддоне {1}, который клиент грузит по требованию: студия применит правки после его загрузки, а не при входе в мир.", { 1: frame.addon })));
+            }
+        }
         if (frame.onDemand) blocks.push(h("div", { class: "hint" }, "Окно открывается по действию игрока, поэтому на схеме оно видно только пока выбрано. Правки и свои элементы для него делаются так же, как для остальных."));
+        // Флажок перерисовывает всю панель, поэтому помечаем его ключом фокуса —
+        // иначе после щелчка курсор уезжает, и следующий пробел уходит в пустоту.
         const check = (key, label, after) => {
-            const input = h("input", { type: "checkbox", checked: Boolean(tweak[key]) });
+            const input = h("input", { type: "checkbox", checked: Boolean(tweak[key]), dataset: { focusKey: `tweak:${key}` } });
             input.addEventListener("change", () => { tweak[key] = input.checked; after?.(); syncTweak(tweak); refreshAll(); changed(); });
             return h("label", { class: "designer-check" }, input, " ", label);
         };
@@ -867,7 +1088,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
                 h("b", { style: { marginLeft: "6px" } }, selectedElement),
                 h("div", { class: "muted small" }, `${TYPE_RU[type] ?? type} · окно ${frame.label}${info.length ? ` · ${info.join(" · ")}` : ""}`)),
         ];
-        const hide = h("input", { type: "checkbox", checked: Boolean(element.hide) });
+        const hide = h("input", { type: "checkbox", checked: Boolean(element.hide), dataset: { focusKey: "element:hide" } });
         hide.addEventListener("change", () => { element.hide = hide.checked; after(); refreshProps(); });
         blocks.push(h("label", { class: "designer-check" }, hide, " Скрыть в игре"));
         if (element.hide) {
@@ -955,14 +1176,14 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
         h("button", { class: "btn small ghost", onClick: () => { local.scale = Math.min(1.5, currentScale() + 0.1); refreshCanvas(); } }, "+"),
         treesNote);
     const updateTreesNote = () => {
-        if (trees.state === "ready") mount(treesNote, `Окна нарисованы по FrameXML клиента (${BLIZZARD_FRAMES.filter((frame) => trees.byName.has(frame.name)).length} из ${BLIZZARD_FRAMES.length}). Клик — выбрать часть окна, перетаскивание — переместить окно, Alt+перетаскивание — сдвинуть часть.`);
+        if (trees.state === "ready") mount(treesNote, `Окна нарисованы по FrameXML клиента (${frames.filter((frame) => trees.byName.has(frame.name)).length} из ${frames.length}). Клик — выбрать часть окна, перетаскивание — переместить окно, Alt+перетаскивание — сдвинуть часть.`);
         else if (trees.state === "missing") mount(treesNote, "Исходники FrameXML не распакованы — вместо окон боксы. ", h("button", { class: "btn small", onClick: async () => { try { await api.frameXmlExtract(); toast("Распаковка FrameXML запущена", "good"); trees.state = "extracting"; updateTreesNote(); setTimeout(waitTrees, 4000); } catch (error) { toast(error.message, "bad"); } } }, "Распаковать FrameXML"));
         else if (trees.state === "extracting") mount(treesNote, "Идёт распаковка FrameXML…");
         else if (trees.state === "error") mount(treesNote, `Дерево окон не загрузилось: ${trees.error}`);
         else mount(treesNote, "Загружаем вид окон…");
     };
     const waitTrees = async () => {
-        await loadTrees();
+        await loadTrees(frames.map((frame) => frame.name));
         updateTreesNote();
         if (trees.state === "extracting") setTimeout(waitTrees, 4000);
         else refreshAll();

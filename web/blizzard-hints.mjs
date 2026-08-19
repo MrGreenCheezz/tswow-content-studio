@@ -177,7 +177,9 @@ const FORCE_HIDDEN = new Set([
     "ReputationWatchBar", "TargetFrameSpellBar", "FocusFrameSpellBar", "MinimapPing", "MiniMapBattlefieldFrame",
     "MiniMapLFGFrame", "MiniMapVoiceChatFrame", "MinimapZoomHitArea", "MainMenuBarVehicleFrame", "VehicleMenuBar",
     "MultiBarBottomLeftButton13", "TargetFrameToT", "FocusFrameToT", "TargetFrameDropDown", "FocusFrameDropDown", "PlayerFrameDropDown",
-    "PlayerFrameGroupIndicator", "TemporaryEnchant2", "TempEnchant2", "TotemFrameTotem5", "MiniMapMailFrame",
+    // MiniMapMailFrame отсюда убран: он есть в FORCE_SHOWN, а скрытие проверяется первым —
+    // значок почты не рисовался вовсе, хотя для него заведена демо-текстура.
+    "PlayerFrameGroupIndicator", "TemporaryEnchant2", "TempEnchant2", "TotemFrameTotem5",
 ]);
 const FORCE_HIDDEN_PATTERNS = [/Highlight$/, /Highlight(Left|Middle|Right)$/, /DeadText$/, /UnconsciousText$/, /^ChatFrame[2-7]$/, /^ChatFrame[2-9]Tab/, /Ping/, /^BuffButton(1[1-9]|[2-9]\d)/, /^MultiBar\w+Button1[3-9]/, /Vehicle/i, /Cooldown$/, /Flash$/, /Shine$/, /Glow$/, /^ChatFrame1Resize/];
 

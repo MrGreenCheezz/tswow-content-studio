@@ -17,6 +17,7 @@
 
 import { extractFiles } from "./m2.mjs";
 import { safePath } from "./textures.mjs";
+import { cachedMesh, storeMesh } from "./meshcache.mjs";
 
 /** Сколько групп-комнат разбирать и сколько вершин считать пределом. */
 const MAX_GROUPS = 24;
@@ -96,6 +97,9 @@ function groupPaths(model, count) {
 export function wmoMesh(modelPath) {
     const model = String(modelPath ?? "").replace(/\//g, "\\");
     if (!model || !/\.wmo$/i.test(model) || !safePath(model)) return null;
+    // Постройка из двух десятков комнат распаковывается дольше всего — кэш здесь особенно кстати.
+    const cached = cachedMesh(model);
+    if (cached) return cached;
 
     const rootFile = extractFiles([model])?.get(model);
     if (!rootFile || rootFile.length < 64) return null;
@@ -216,5 +220,5 @@ export function wmoMesh(modelPath) {
     if (positions.length === 0) return null;
     if (textures.length === 0) textures.push("");
     const note = usedGroups < groupCount ? `Постройка из ${groupCount} частей — показаны первые ${usedGroups}.` : "";
-    return { model, positions, normals, uvs, indices, parts, textures, bounds, note, groups: usedGroups, groupCount };
+    return storeMesh(model, { model, positions, normals, uvs, indices, parts, textures, bounds, note, groups: usedGroups, groupCount });
 }

@@ -1,7 +1,7 @@
 // Печать кода раздела «Мир и события»: игровые события, рыбалка, маршруты полётов.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 
 const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
 const pos = (point) => `{ map: ${point.map}, x: ${point.x}, y: ${point.y}, z: ${point.z}, o: ${point.o ?? 0} }`;
@@ -23,7 +23,8 @@ export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
         case "game-event": {
             const variable = constantName("WORLD", ir.id);
             writer.banner(label, ir.comment);
-            writer.line(`export const ${variable} = std.GameEvents.create(MODULE, ${quote(ir.id)});`);
+            modifyBanner(ir, writer);
+            writer.line(`export const ${variable} = ${entryExpression(ir, "std.GameEvents", ["MODULE", quote(ir.id)])};`);
             writer.line(`${variable}.row.description.set(${quote(ir.name?.ru || ir.id)}); // у события нет имени — только описание в базе`);
             writer.line(`${variable}.Type.${ir.worldEvent ? "WORLD_EVENT" : "NORMAL"}.set();`);
             switch (ir.schedule) {

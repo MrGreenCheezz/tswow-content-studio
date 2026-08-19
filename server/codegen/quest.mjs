@@ -1,7 +1,7 @@
 // Печать кода заданий.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 
 export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
@@ -12,7 +12,8 @@ export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
     writer.banner(ir.name?.ru || ir.id, ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
-    writer.line(`export const ${variable} = std.Quests.create(${createArgs.join(", ")});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, "std.Quests", createArgs)};`);
     writer.blank();
 
     const text = (field, value) => {
@@ -52,7 +53,7 @@ export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
             if (hasId(ir.ender)) writer.line(`${variable}.Questgiver.addCreatureEnder(${idOf(ir.ender, ctx)});`);
         }
     } else {
-        warnings.push(`«${ir.name?.ru || ir.id}»: не указан NPC, выдающий задание — взять его в игре будет негде.`);
+        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не указан NPC, выдающий задание — взять его в игре будет негде.`);
     }
 
     const creatures = ir.objectives?.creatures ?? [];

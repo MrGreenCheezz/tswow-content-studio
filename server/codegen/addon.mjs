@@ -823,7 +823,17 @@ function additionAction(action, screenName, label, warnings) {
         case "packet": {
             const opcode = num(action.opcode);
             if (!opcode) warnings.push(`«${label}»: у действия «отправить пакет» опкод 0 — задайте его в свойствах элемента.`);
-            return [`const packet = CreateCustomPacket(${opcode}, 0);`, `packet.WriteDouble(${num(action.value)});`, "packet.Send();"];
+            // На клиенте не из tswow транспорта нет, и обращение к нему — красная Lua-ошибка
+            // на весь экран. Живые модули сервера проверяют флаг ровно так же.
+            return [
+                "if (!(_G as any)._CLIENT_NETWORK) {",
+                `    print("Транспорт tswow не загружен: пакет не отправлен.");`,
+                "} else {",
+                `    const packet = CreateCustomPacket(${opcode}, 0);`,
+                `    packet.WriteDouble(${num(action.value)});`,
+                "    packet.Send();",
+                "}",
+            ];
         }
         default:
             return [];
@@ -1028,6 +1038,14 @@ export function emitBlizzardTweaks(ir, moduleName, warnings = []) {
     writer.line("// Применяем при входе в мир (после загрузки интерфейса) и после каждой загрузки зоны");
     writer.line(`const ${screenName}Events = CreateFrame("Frame", ${quote(`${screenName}Events`)}, UIParent);`);
     writer.line(`${screenName}Events.RegisterEvent("PLAYER_ENTERING_WORLD");`);
+
+    // Окна из аддонов Blizzard_* (торговец, банк, достижения) клиент грузит по требованию:
+    // при входе в мир их ещё нет, и правка молча не применяется. Ждём загрузки аддона.
+    const lodAddons = [...new Set(tweaks.map((tweak) => tweak.addon).filter(Boolean))];
+    if (lodAddons.length > 0) {
+        writer.line(`// Эти окна живут в подгружаемых аддонах — повторяем правки после их загрузки: ${lodAddons.join(", ")}`);
+        writer.line(`${screenName}Events.RegisterEvent("ADDON_LOADED");`);
+    }
     writer.line(`${screenName}Events.SetScript("OnEvent", () => apply${screenName}());`);
     return { screenName, code: writer.text(), handlers: [], widgets: [] };
 }
@@ -1117,7 +1135,14 @@ export function emitLogicStub(ir, screenName, handlers, moduleName, widgets = []
         "    onHide: (ui) => {",
         "        // окно закрылось",
         "    },",
-        ...handlers.slice(0, 40).flatMap((handler) => [`    ${handler.name}: (ui) => {`, `        // ${commentText(handler.comment)}`, `        print("${handler.name}");`, "    },"]),
+        // Заготовка печатает своё имя, чтобы сразу было видно, что обработчик живой.
+        // У onChange печать закомментирована: она срабатывает на каждую набранную букву.
+        ...handlers.slice(0, 40).flatMap((handler) => [
+            `    ${handler.name}: (ui) => {`,
+            `        // ${commentText(handler.comment)}`,
+            `        ${handler.name.startsWith("onChange") ? "// " : ""}print("${handler.name}");`,
+            "    },",
+        ]),
         "});",
         "",
     );

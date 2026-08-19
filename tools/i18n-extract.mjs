@@ -248,7 +248,7 @@ function normalizeKey(key) {
     return key;
 }
 
-function collect() {
+export function collect() {
     const keys = new Map();
     const add = (rawKey, file) => {
         const normalized = normalizeKey(rawKey);
@@ -279,11 +279,17 @@ function collect() {
 
 const placeholders = (text) => [...String(text).matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort().join(",");
 
-const list = collect();
-writeFileSync(OUTPUT, `${JSON.stringify(list, null, 1)}\n`, "utf8");
-console.log(`Ключей: ${list.length} → ${relative(ROOT, OUTPUT)}`);
+// keys.json — производный файл: в репозитории его нет, он собирается этой командой.
+// Тесты зовут collect() напрямую, поэтому при импорте модуль ничего не пишет.
+const runningAsTool = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const list = runningAsTool ? collect() : [];
 
-if (process.argv.includes("--check")) {
+if (runningAsTool) {
+    writeFileSync(OUTPUT, `${JSON.stringify(list, null, 1)}\n`, "utf8");
+    console.log(`Ключей: ${list.length} → ${relative(ROOT, OUTPUT)}`);
+}
+
+if (runningAsTool && process.argv.includes("--check")) {
     const dictionary = existsSync(DICTIONARY) ? JSON.parse(readFileSync(DICTIONARY, "utf8")) : {};
     const missing = list.filter((entry) => dictionary[entry.key] === undefined);
     const broken = list.filter((entry) => dictionary[entry.key] !== undefined && placeholders(entry.key) !== placeholders(dictionary[entry.key]));

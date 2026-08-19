@@ -4,7 +4,7 @@ import { helpFor } from "../../shared/effect-help.mjs";
 import { describeSpell, describeSpellEn } from "../../shared/recipes/spell-describe.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
 import { CORE_PROC_FLAGS } from "../../shared/recipes/spell.mjs";
-import { chain, hasId, idOf, isNumber, Writer } from "./emit.mjs";
+import { chain, entryExpression, hasId, idOf, isNumber, modifyBanner, Writer } from "./emit.mjs";
 
 /** Разбивает пояснение на строки комментария нужной ширины. */
 function wrapComment(text, width) {
@@ -190,6 +190,10 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
 
     // ── Ранги: несколько копий заклинания, связанных в цепочку ─────────────
     if (ir.ranks?.length) {
+        // Ранги — это новые заклинания, поэтому править ими игровой оригинал нечем.
+        if (ir.edit) {
+            warnings.push(`«${ir.name?.ru || ir.id}»: рангами правку существующего заклинания не сделать — ранги создают новые записи. Уберите ранги или создавайте новое заклинание.`);
+        }
         const rankVariables = [];
         ir.ranks.forEach((rank, index) => {
             const rankNumber = index + 1;
@@ -236,7 +240,8 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
     writer.banner(ir.name?.ru || ir.id, ir.comment);
     const createArgs = [`MODULE`, quote(ir.id)];
     if (parent > 0) createArgs.push(String(parent));
-    writer.line(`export const ${variable} = std.Spells.create(${createArgs.join(", ")});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, "std.Spells", createArgs)};`);
     writer.blank();
     if (ir.rankNumber) {
         writer.line(`${variable}.Subtext.ruRU.set(${quote(`Ранг ${ir.rankNumber}`)});`);

@@ -10,7 +10,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installPaths, STUDIO_ROOT } from "./config.mjs";
-import { modulePath } from "./project.mjs";
+import { listEntities, modulePath } from "./project.mjs";
+import { slugify } from "../shared/model.mjs";
 
 /** Куда кладём PNG для предпросмотра: cache/module-textures/<папка>/<имя>.png */
 const PREVIEW_ROOT = join(STUDIO_ROOT, "cache", "module-textures");
@@ -18,16 +19,21 @@ const TEMP_ROOT = join(STUDIO_ROOT, "cache", "assets.tmp");
 /** Ограничение на картинку: больше в аддон класть незачем, а тело запроса у студии 8 МБ. */
 const MAX_BYTES = 4 * 1024 * 1024;
 
-/** Имя файла без расширения: латиница, цифры, дефис и подчёркивание. */
+/**
+ * Имя файла без расширения: латиница, цифры, дефис и подчёркивание.
+ *
+ * Кириллицу переводит slugify из общей модели — тот же перевод, что у имён записей.
+ * Без него «Кнопка1.png» и «Меню1.png» обе превращались в «1» и молча затирали
+ * друг друга: от русского названия оставалась только цифра.
+ */
 export function safeTextureName(name) {
-    const clean = String(name ?? "")
-        .trim()
-        .replace(/\.[a-z0-9]+$/i, "")
+    const withoutExtension = String(name ?? "").trim().replace(/\.[a-z0-9]+$/i, "");
+    return slugify(withoutExtension)
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, "-")
         .replace(/^-+|-+$/g, "")
-        .slice(0, 40);
-    return clean;
+        .slice(0, 40)
+        .replace(/-+$/g, "");
 }
 
 /** Папка картинок модуля внутри клиента (общая часть игрового пути). */
@@ -84,6 +90,15 @@ function run(command, args, options = {}) {
 /** Все свои картинки модуля. */
 export function listModuleTextures(moduleName) {
     const dir = assetsDir(moduleName);
+    // Экраны хранят игровой путь картинки обычной строкой, поэтому ищем прямо в json —
+    // так находятся и поля текстур, и путь, вписанный руками. Сравниваем вместе с
+    // кавычками: без них «…\btn» совпало бы и с «…\btn2».
+    let screens = [];
+    try {
+        screens = listEntities(moduleName, "addon").map((entity) => ({ id: entity.id, json: JSON.stringify(entity).toLowerCase() }));
+    } catch {
+        /* модуля без записей достаточно: тогда и ссылок нет */
+    }
     let names = [];
     try {
         names = readdirSync(dir).filter((name) => /\.blp$/i.test(name));
@@ -100,11 +115,13 @@ export function listModuleTextures(moduleName) {
             } catch {
                 /* файл мог исчезнуть */
             }
+            const quoted = JSON.stringify(moduleTexturePath(moduleName, name)).toLowerCase();
             return {
                 name,
                 path: moduleTexturePath(moduleName, name),
                 png: existsSync(preview),
                 bytes: size,
+                usedBy: screens.filter((entity) => entity.json.includes(quoted)).map((entity) => entity.id),
             };
         })
         .sort((left, right) => left.name.localeCompare(right.name));
@@ -120,7 +137,7 @@ export async function addModuleTexture(moduleName, rawName, dataUrl) {
     const converter = join(installPaths().root, "bin", "BLPConverter", "blpconverter.exe");
     if (!existsSync(converter)) throw new Error("В инсталяции tswow нет bin/BLPConverter/blpconverter.exe — конвертировать нечем.");
 
-    const name = safeTextureName(rawName);
+    let name = safeTextureName(rawName);
     if (!name) throw new Error("Не разобрал имя картинки: оставьте латиницу, цифры, дефис или подчёркивание.");
 
     const base64 = String(dataUrl ?? "").replace(/^data:image\/png;base64,/i, "");
@@ -135,6 +152,12 @@ export async function addModuleTexture(moduleName, rawName, dataUrl) {
     if (!isPowerOfTwo(width) || !isPowerOfTwo(height)) {
         warnings.push(`Стороны картинки ${width}×${height} — не степень двойки. Клиент такие текстуры показывает криво: приведите к 64, 128, 256, 512…`);
     }
+
+    // Разные файлы всё ещё могут дать одно чистое имя — обрезка по длине, одинаковые
+    // имена из разных папок. Дальше renameSync стёр бы чужую картинку без единого слова.
+    const wanted = name;
+    for (let index = 2; existsSync(join(assetsDir(moduleName), `${name}.blp`)); index++) name = `${wanted}-${index}`;
+    if (name !== wanted) warnings.push(`Картинка «${wanted}» в модуле уже была — новая легла как «${name}».`);
 
     rmSync(TEMP_ROOT, { recursive: true, force: true });
     mkdirSync(TEMP_ROOT, { recursive: true });

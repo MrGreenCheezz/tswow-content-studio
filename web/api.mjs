@@ -22,7 +22,10 @@ export const api = {
     saveConfig: (patch) => request("POST", "/api/config", patch),
     catalog: () => request("GET", "/api/catalog"),
     registries: () => request("GET", "/api/registries"),
-    importEntity: (kind, id) => request("GET", `/api/import/${encodeURIComponent(kind)}/${Number(id)}`),
+    // recipe — вариант рецепта раздела (у профессии их два: рецепт крафта и профессия целиком)
+    importEntity: (kind, id, recipe = "") =>
+        request("GET", `/api/import/${encodeURIComponent(kind)}/${Number(id)}${recipe ? `?recipe=${encodeURIComponent(recipe)}` : ""}`),
+    importList: (kind) => request("GET", `/api/import-list/${encodeURIComponent(kind)}`),
     kits: () => request("GET", "/api/kits"),
     exportModule: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/export`),
     importModule: (module, payload, overwrite) => request("POST", `/api/modules/${encodeURIComponent(module)}/import`, { payload, overwrite }),
@@ -55,6 +58,9 @@ export const api = {
     searchIcons: (query, limit = 150, offset = 0) => request("GET", `/api/search/icons?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
     talentTabs: (cls) => request("GET", `/api/talent-tabs/${Number(cls) || 0}`),
     modelInfo: (kind, displayId) => request("GET", `/api/model/${encodeURIComponent(kind)}/${Number(displayId) || 0}`),
+    // Первый запуск: что распаковано, что осталось, и запуск распаковки заново.
+    firstRun: () => request("GET", "/api/firstrun"),
+    startFirstRun: (force = false) => request("POST", "/api/firstrun", { force }),
     // fromEntry: номер записи мира вместо внешнего вида — модель возьмётся от неё.
     modelMesh: (kind, id, { fromEntry = false } = {}) =>
         request("GET", `/api/model-mesh/${encodeURIComponent(kind)}/${Number(id) || 0}${fromEntry ? "?from=entry" : ""}`),

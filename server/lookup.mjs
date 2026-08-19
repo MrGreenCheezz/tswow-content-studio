@@ -137,6 +137,8 @@ function push(list, kind, id, where) {
 export function collectReferences(entity, ir) {
     const refs = [];
     const label = entity.name?.ru || entity.id;
+    // Правка игровой записи — тоже ссылка: её видно в панели «на что ссылается».
+    if (entity.kind !== "generic" && entity.mode === "modify") push(refs, entity.kind, entity.target, "правится запись игры");
     switch (entity.kind) {
         case "spell": {
             push(refs, "spell", ir.parent, "заклинание-основа");

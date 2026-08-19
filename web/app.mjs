@@ -9,7 +9,7 @@ import { iconShortName, iconUrl, pickDatabaseEntry, pickSpell, refBadge, setIcon
 import { KINDS, slugify } from "/shared/model.mjs";
 import { KIND_RECIPES, recipeDefaults } from "/shared/recipes/index.mjs";
 import { describeSpell, describeSpellEn } from "/shared/recipes/spell-describe.mjs";
-import { confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, toast } from "./ui.mjs";
+import { confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, remount, toast } from "./ui.mjs";
 import { LANGUAGES, getLanguage, setLanguage, t } from "/shared/i18n.mjs";
 
 /**
@@ -131,10 +131,8 @@ function render() {
 
     // Перерисовка заменяет содержимое панелей целиком, поэтому прокрутку
     // запоминаем и возвращаем — иначе форму «подбрасывает» наверх.
-    const scroll = {
-        editor: document.querySelector(".editor-pane")?.scrollTop ?? 0,
-        sidebar: document.querySelector(".sidebar")?.scrollTop ?? 0,
-    };
+    const PANES = [".sidebar", ".editor-pane", ".preview-pane"];
+    const scroll = PANES.map((selector) => [selector, document.querySelector(selector)?.scrollTop ?? 0]);
 
     mount(
         root,
@@ -152,10 +150,17 @@ function render() {
         ),
     );
 
-    const editor = document.querySelector(".editor-pane");
-    if (editor) editor.scrollTop = scroll.editor;
-    const sidebar = document.querySelector(".sidebar");
-    if (sidebar) sidebar.scrollTop = scroll.sidebar;
+    const restoreScroll = () => {
+        for (const [selector, top] of scroll) {
+            const pane = document.querySelector(selector);
+            if (pane) pane.scrollTop = top;
+        }
+    };
+    restoreScroll();
+    // Дизайнер дорисовывает холст отложенно (ему нужна ширина готовой разметки), так что
+    // в момент возврата панель ещё короткая и браузер подрезает прокрутку. Наш таймер
+    // заведён позже дизайнерского и сработает после него.
+    setTimeout(restoreScroll, 0);
 }
 
 function topbar() {
@@ -367,7 +372,7 @@ function renderSidebar() {
 
     // Действия раздела: главное — кнопкой, остальное — в один ряд мелкими.
     const extras = [
-        ["spell", "item", "creature", "gameobject", "quest"].includes(state.kind)
+        ["spell", "item", "creature", "gameobject", "quest", "profession", "achievement", "world", "classkit"].includes(state.kind)
             ? h("button", { class: "btn small", title: "Открыть существующую запись игры в форме, поправить и сохранить как свою", onClick: () => importFromGame(state.kind) }, "Из игры…")
             : null,
         h("button", { class: "btn small ghost", title: "Готовые наборы контента: несколько записей сразу", onClick: openKits }, "🎁 Набор…"),
@@ -428,7 +433,9 @@ function recipeLabel(entity) {
         return entity.mode === "modify" ? `Изменение: ${label} #${entity.target || "?"}` : label;
     }
     const recipe = (RECIPES[entity.kind] ?? []).find((item) => item.id === entity.recipe);
-    return recipe ? recipe.label : entity.recipe ?? "";
+    const label = recipe ? recipe.label : entity.recipe ?? "";
+    // Правку игровой записи важно отличать в списке: она меняет чужое, а не создаёт своё.
+    return entity.mode === "modify" ? t("Правка #{1} · {2}", { 1: entity.target || "?", 2: t(label) }) : label;
 }
 
 // ── Редактор ────────────────────────────────────────────────────────────────
@@ -526,12 +533,65 @@ async function openKits() {
 }
 
 /** Взять запись игры как черновик: значения приходят в экспертный рецепт. */
+/**
+ * Разделы, где записи выбираются не поиском по мировой базе, а готовым списком:
+ * профессий, достижений, событий и веток талантов в игре немного.
+ */
+const LIST_IMPORT_KINDS = new Set(["profession", "achievement", "world", "classkit"]);
+
+/** Выбор записи игры из готового списка (с фильтром по строке). */
+async function pickFromList(kind, title) {
+    let data;
+    try {
+        data = await api.importList(kind);
+    } catch (error) {
+        toast(error.message, "bad");
+        return null;
+    }
+    return modal({
+        title,
+        body: (close) => {
+            const list = h("div", { class: "result-list" });
+            const search = h("input", { type: "text", placeholder: "Название или номер" });
+            const draw = () => {
+                const needle = search.value.trim().toLowerCase();
+                const rows = (data.items ?? []).filter((item) => !needle || item.name.toLowerCase().includes(needle) || String(item.id).includes(needle));
+                mount(
+                    list,
+                    rows.length === 0 ? h("div", { class: "muted" }, "Ничего не найдено.") : null,
+                    ...rows.slice(0, 200).map((item) =>
+                        h(
+                            "div",
+                            { class: "result-row", onClick: () => close(item) },
+                            // Имя — из игры (без перевода), пояснение пишет студия (переводится).
+                            h("div", { class: "grow" }, plain("div", {}, item.name), item.hint ? h("div", { class: "small muted" }, item.hint) : null),
+                            h("div", { class: "id" }, `#${item.id}`),
+                        ),
+                    ),
+                    rows.length > 200 ? h("div", { class: "small muted" }, t("Показано {1} — уточните запрос", { 1: 200 })) : null,
+                );
+            };
+            search.addEventListener("input", debounce(draw, 150));
+            draw();
+            setTimeout(() => search.focus(), 30);
+            return h("div", {}, data.note ? h("div", { class: "hint" }, data.note) : null, h("div", { class: "field" }, search), list);
+        },
+    });
+}
+
 async function importFromGame(kind) {
-    const picked = kind === "spell" ? await pickSpell(0, { title: "Какое заклинание взять за основу" }) : await pickDatabaseEntry(kind, 0);
+    // Рецепт крафта — это заклинание, поэтому у него свой, привычный выбор.
+    const recipe = state.draft?.recipe ?? "";
+    const asRecipe = kind === "profession" && recipe === "craft";
+    const picked = kind === "spell" || asRecipe
+        ? await pickSpell(0, { title: asRecipe ? "Какой рецепт профессии взять из игры" : "Какое заклинание взять за основу" })
+        : LIST_IMPORT_KINDS.has(kind)
+          ? await pickFromList(kind, "Что взять из игры")
+          : await pickDatabaseEntry(kind, 0);
     if (!picked) return;
     if (picked.local || typeof picked.id === "object") return toast("За основу берётся запись из игры — свои записи и так открываются в списке слева.", "bad");
     try {
-        const { entity } = await api.importEntity(kind, picked.id);
+        const { entity } = await api.importEntity(kind, picked.id, asRecipe ? "craft" : recipe);
         state.draft = {
             ...entity,
             id: slugify(`${entity.name?.ru || kind}-${picked.id}`),
@@ -608,7 +668,9 @@ const schedulePreview = debounce(async () => {
 
 function updatePreviewPane() {
     const pane = document.querySelector(".preview-pane");
-    if (pane) mount(pane, renderPreview());
+    // Предпросмотр перерисовывается после каждой правки формы, а код в нём длинный:
+    // без сохранения прокрутки читать его во время работы невозможно.
+    if (pane) remount(pane, renderPreview());
 }
 
 function renderEditor() {
@@ -705,7 +767,14 @@ function renderEditor() {
             "div",
             { class: "card" },
             h("h3", {}, "Основное"),
-            ...renderFields(commonFields, state.draft, onDraftChange, ctx),
+            modeSwitch(state.draft.kind, onDraftChange),
+            // В режиме правки «запись-основа» не нужна: правим саму игровую запись.
+            ...renderFields(
+                state.draft.mode === "modify" ? commonFields.filter((field) => field.name !== "parent") : commonFields,
+                state.draft,
+                onDraftChange,
+                ctx,
+            ),
             state.draft.kind === "spell" && recipe.id !== "custom"
                 ? h(
                       "button",
@@ -841,6 +910,124 @@ const TARGET_PICKERS = {
     Items: "item",
     CreatureTemplates: "creature",
 };
+
+/**
+ * Виды записей, которые можно не только создавать, но и править прямо в игре:
+ * значение — чем выбирать запись (пусто — только номером).
+ *
+ * tswow разрешает это у любого реестра (`std.X.load(номер)`), так что список
+ * ограничен лишь тем, для чего у студии есть готовый выбор записи.
+ */
+const MODIFY_PICKERS = {
+    spell: "spell",
+    item: "item",
+    creature: "creature",
+    gameobject: "gameobject",
+    quest: "quest",
+    achievement: "",
+    world: "",
+    profession: "",
+};
+
+/** Рецепты, которые правку не поддерживают: у них своя процедура создания записи. */
+const MODIFY_BLOCKED = {
+    profession: ["craft"],
+    world: ["fishing", "flight-path"],
+};
+
+/**
+ * Переключатель «новая запись / правка того, что уже есть в игре».
+ * В режиме правки код получается не create(), а load(номер): меняются только
+ * заполненные поля, остальное у игровой записи остаётся как было.
+ */
+function modeSwitch(kind, onChange) {
+    if (!(kind in MODIFY_PICKERS)) return null;
+    // Эти рецепты правкой не занимаются: рецепт профессии добавляется в линию
+    // навыка, рыбное место и маршрут полёта строятся своей процедурой. Предлагать
+    // для них правку — значит обещать то, чего не будет.
+    if ((MODIFY_BLOCKED[kind] ?? []).includes(state.draft.recipe)) return null;
+    const modify = state.draft.mode === "modify";
+    const picker = MODIFY_PICKERS[kind];
+    const chip = (label, active, onClick) => h("button", { class: `chip ${active ? "active" : ""}`, onClick }, label);
+
+    const target = h(
+        "div",
+        { class: "picker-value" },
+        h("div", { class: "grow" }, refBadge(picker || kind, state.draft.target, { empty: "Запись не выбрана" })),
+        h("input", {
+            type: "number",
+            min: 1,
+            value: state.draft.target ?? "",
+            placeholder: "номер",
+            style: { width: "110px" },
+            onInput: (event) => {
+                state.draft.target = Number(event.target.value) || 0;
+                onChange({ silent: true });
+            },
+        }),
+        picker
+            ? h(
+                  "button",
+                  {
+                      class: "btn small",
+                      onClick: async () => {
+                          const picked = picker === "spell" ? await pickSpell(state.draft.target) : await pickDatabaseEntry(picker, state.draft.target, { preview: picker === "creature" || picker === "gameobject" || picker === "item" ? picker : "" });
+                          if (!picked) return;
+                          if (typeof picked.id === "object") return toast("Править можно записи игры; свои открывайте из списка слева.", "bad");
+                          state.draft.target = picked.id;
+                          if (!state.draft.name?.ru && picked.name) state.draft.name = { ru: picked.name, en: "" };
+                          onChange();
+                      },
+                  },
+                  "Выбрать",
+              )
+            : null,
+    );
+
+    return h(
+        "div",
+        { class: "field", style: { marginBottom: "10px" } },
+        h(
+            "div",
+            { class: "chip-row" },
+            chip("Новая запись", !modify, () => {
+                if (!modify) return;
+                state.draft.mode = "create";
+                onChange();
+            }),
+            chip("Править запись игры", modify, () => {
+                if (modify) return;
+                state.draft.mode = "modify";
+                // Основа уже выбрана — её и правим: чаще всего этого и хотят.
+                if (!state.draft.target && Number(state.draft.parent) > 0) state.draft.target = Number(state.draft.parent);
+                onChange();
+            }),
+        ),
+        modify ? target : null,
+        modify
+            ? h(
+                  "label",
+                  { class: "check" },
+                  h("input", {
+                      type: "checkbox",
+                      checked: Boolean(state.draft.renameInGame),
+                      onChange: (event) => {
+                          state.draft.renameInGame = event.target.checked;
+                          onChange();
+                      },
+                  }),
+                  " Переименовать запись в игре",
+              )
+            : null,
+        modify
+            ? h(
+                  "div",
+                  { class: "hint" },
+                  "Меняется только то, что вы тронули: остальное у записи остаётся как в игре. Название по умолчанию — подпись для списка студии, в игре оно не меняется. Правка видна всем, кто этой записью пользуется.",
+              )
+            : null,
+    );
+}
 
 /** Редактор записи произвольного реестра. */
 function renderGenericEntity(idInput, ctx) {
@@ -1089,7 +1276,7 @@ async function persistDraft() {
 async function saveDraft() {
     if (!state.draft?.id) return toast("Сначала укажите название", "bad");
     if (state.draft.kind === "generic" && !state.draft.registry) return toast("Выберите, что создаём", "bad");
-    if (state.draft.kind === "generic" && state.draft.mode === "modify" && !state.draft.target) return toast("Укажите номер изменяемой записи", "bad");
+    if (state.draft.mode === "modify" && !state.draft.target) return toast("Укажите номер изменяемой записи", "bad");
     try {
         state.busy = true;
         const entity = await persistDraft();
@@ -1211,7 +1398,7 @@ function renderPreview() {
     }
 
     const code = state.preview.code || "// Здесь появится код выбранного объекта";
-    const pre = h("pre", { class: "code" });
+    const pre = h("pre", { class: "code", dataset: { scrollKey: "preview-code" } });
     pre.innerHTML = highlight(code);
     blocks.push(pre);
     return blocks;
@@ -1416,6 +1603,76 @@ async function showNextSteps(result) {
 
 // ── Распаковка иконок ───────────────────────────────────────────────────────
 
+/**
+ * Первый запуск: что студия достаёт из клиента сама.
+ *
+ * В репозитории лежит только код — ассеты игры распространять нельзя, поэтому
+ * иконки, текстуры интерфейса и исходники FrameXML студия распаковывает при
+ * первом старте. Здесь видно, что уже готово, и можно повторить распаковку.
+ */
+function firstRunBlock() {
+    const box = h("div", { class: "field" }, h("label", { class: "title" }, "Данные из клиента"), h("div", { class: "muted small" }, "Загрузка…"));
+    let timer = null;
+
+    const draw = (status) => {
+        const plan = status.plan ?? {};
+        const waiting = [plan.icons && "иконки", plan.ui && "текстуры интерфейса", plan.framexml && "исходники FrameXML"].filter(Boolean);
+        mount(
+            box,
+            h("label", { class: "title" }, "Данные из клиента"),
+            h(
+                "div",
+                { class: "hint", style: { marginBottom: "6px" } },
+                "Ассеты игры в репозитории не хранятся: студия достаёт их из вашего клиента при первом запуске. Повторный запуск только докачивает недостающее.",
+            ),
+            status.running
+                ? h("div", { class: "banner small" }, t("Идёт распаковка: {1}", { 1: status.step || "…" }))
+                : h(
+                      "div",
+                      { class: `banner small ${status.error ? "warn" : ""}` },
+                      status.error
+                          ? status.error
+                          : waiting.length === 0
+                            ? t("Всё на месте: иконок {1}.", { 1: plan.iconCount ?? 0 })
+                            : t("Не распаковано: {1}.", { 1: waiting.join(", ") }),
+                  ),
+            (status.log ?? []).length
+                ? h("pre", { class: "code", style: { maxHeight: "110px", fontSize: "11px", marginTop: "8px" } }, status.log.slice(-8).join("\n"))
+                : null,
+            h(
+                "button",
+                {
+                    class: "btn small",
+                    style: { marginTop: "8px" },
+                    disabled: status.running,
+                    onClick: async () => {
+                        try {
+                            draw(await api.startFirstRun(waiting.length === 0));
+                            poll();
+                        } catch (error) {
+                            toast(error.message, "bad");
+                        }
+                    },
+                },
+                waiting.length === 0 ? "Распаковать заново" : "Распаковать сейчас",
+            ),
+        );
+    };
+
+    const poll = async () => {
+        try {
+            const status = await api.firstRun();
+            draw(status);
+            clearTimeout(timer);
+            if (status.running) timer = setTimeout(poll, 1500);
+        } catch (error) {
+            mount(box, h("div", { class: "banner warn small" }, error.message));
+        }
+    };
+    poll();
+    return box;
+}
+
 function iconExtractorBlock() {
     const box = h("div", { class: "field" }, h("label", { class: "title" }, "Иконки из клиента одной кнопкой"), h("div", { class: "muted small" }, "Загрузка…"));
     let timer = null;
@@ -1519,6 +1776,7 @@ async function openSettings() {
                     h("div", { class: "hint" }, "Из него берутся списки заклинаний и иконок.")),
                 h("div", { class: "field" }, h("label", { class: "title" }, "Папка PNG-иконок"), iconsInput,
                     h("div", { class: "hint" }, "Если распакуете иконки клиента в PNG (имя файла — номер иконки), студия покажет их в выборе.")),
+                firstRunBlock(),
                 iconExtractorBlock(),
                 h(
                     "div",

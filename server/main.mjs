@@ -16,7 +16,12 @@ import { extractIcons, iconCatalog, iconFileFor, iconFolders, iconsStatus, reset
 import { addModuleTexture, moduleTexturePreview, moduleTexturesInfo, removeModuleTexture } from "./assets.mjs";
 import { classTalentTabs } from "./talenttabs.mjs";
 import { displayOfEntry, modelInfo, modelMeshInfo, textureFile } from "./models.mjs";
+import { resetMeshCache } from "./meshcache.mjs";
+import { firstRunOnStart, firstRunStatus, startFirstRun } from "./firstrun.mjs";
+import { fractionFromWorld, pointFromFraction, resetWorldMap, zoneAtWorld, zoneById, zoneList, zoneTile } from "./worldmap.mjs";
+import { resetTerrain } from "./terrain.mjs";
 import { importEntity } from "./importer.mjs";
+import { importList } from "./importlists.mjs";
 import { KITS, kitById } from "../shared/kits.mjs";
 import { checkReferences, lookup, lookupMany, resetLookups } from "./lookup.mjs";
 import {
@@ -33,6 +38,7 @@ import {
     listHistory,
     listModules,
     modulePath,
+    readEntity,
     readHistory,
     saveEntity,
     writeGenerated,
@@ -62,6 +68,9 @@ function nextSteps(moduleName) {
     const steps = [];
     steps.push({ title: "Открыть консоль tswow", text: "В папке инсталяции: npm start (или уже открытое окно tswow)." });
     steps.push({ title: "Собрать данные", command: "build data", text: "Датаскрипты модуля превратятся в DBC и SQL. Занимает от минуты до нескольких — зависит от размера датасета." });
+    // Папку assets к клиенту подключает build data (Dataset.refreshSymlinks вызывается
+    // только оттуда), поэтому одной сборки аддона для своих картинок не хватает.
+    if (has("assets")) steps.push({ title: "Подключить свои картинки", command: "build data", text: "У модуля есть assets: в клиент они попадают ссылкой, которую обновляет только build data. После одной build addon своей картинки в игре не будет." });
     if (has("livescripts")) steps.push({ title: "Собрать серверные скрипты", command: "build livescripts", text: "У модуля есть livescripts — они собираются отдельно и обновляются без рестарта." });
     if (has("addon")) steps.push({ title: "Собрать аддон", command: "build addon", text: "Аддон попадёт в клиент; клиент нужно перезапустить." });
     steps.push({ title: "Перезапустить клиент игры", text: "Новые DBC (заклинания, предметы, достижения) клиент читает только при старте." });
@@ -77,9 +86,9 @@ function nextSteps(moduleName) {
 }
 import { resetSql, searchWorld, sqlStatus } from "./sql.mjs";
 import { resetSpellInfo, spellInfo } from "./spellinfo.mjs";
-import { archiveAddonLogic, buildAddon, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
+import { archiveAddonLogic, buildAddon, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
 import { extractUiTextures, searchUiTextures, uiFileFor, uiTexturesStatus } from "./textures.mjs";
-import { eventList, extractFrameXml, frameXmlStatus, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
+import { eventList, extractFrameXml, frameXmlStatus, resetFrameXml, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
 import { frameTree, frameTrees, globalStrings } from "./framexml-tree.mjs";
 import { resetTdb } from "./tdb.mjs";
 import { typecheckModule } from "./validate.mjs";
@@ -265,10 +274,18 @@ const ROUTES = [
             resetEntityCatalog();
             resetDbc();
             resetIcons();
+            // Клиент мог смениться — разобранные модели больше не про него.
+            resetMeshCache();
             resetLookups();
             resetSql();
             resetTdb();
             resetSpellInfo();
+            // Карты зон и рельеф тоже из датасета: без сброса студия показывала бы
+            // зоны и высоты прежнего.
+            resetWorldMap();
+            resetTerrain();
+            // Исходники интерфейса лежат в самом датасете — у другого датасета они свои.
+            resetFrameXml();
             return studioState();
         },
     },
@@ -337,6 +354,55 @@ const ROUTES = [
             if (!display) return { model: "", mesh: null, note: "У выбранной основы модель не записана." };
             return { ...(await modelMeshInfo(kind, display)), display, inherited: true };
         },
+    },
+    {
+        // Карта мира: список зон, у которых есть картинка в клиенте.
+        method: "GET",
+        path: /^\/api\/worldmap\/zones$/,
+        handle: () => ({ zones: zoneList() }),
+    },
+    {
+        // Одна зона: границы и ссылка на картинку (её соберём по первому запросу).
+        method: "GET",
+        path: /^\/api\/worldmap\/zone\/(\d+)$/,
+        handle: (match) => {
+            const zone = zoneById(Number(match[1]));
+            if (!zone) throw new Error(`Зоны с номером ${match[1]} нет среди карт мира.`);
+            return { ...zone, image: `/worldmap/${zone.id}.png` };
+        },
+    },
+    {
+        // Щелчок по карте (доли 0..1) → мировые координаты и высота земли под ними.
+        method: "GET",
+        path: /^\/api\/worldmap\/point$/,
+        handle: (_match, _request, url) =>
+            pointFromFraction(Number(url.searchParams.get("zone")), Number(url.searchParams.get("fx")), Number(url.searchParams.get("fy"))),
+    },
+    {
+        // Мировые координаты → доли, чтобы поставить метку на уже сохранённой точке.
+        method: "GET",
+        path: /^\/api\/worldmap\/fraction$/,
+        handle: (_match, _request, url) =>
+            fractionFromWorld(Number(url.searchParams.get("zone")), Number(url.searchParams.get("x")), Number(url.searchParams.get("y"))),
+    },
+    {
+        // В какой зоне лежит точка: чтобы открыть карту сразу на нужной.
+        method: "GET",
+        path: /^\/api\/worldmap\/locate$/,
+        handle: (_match, _request, url) =>
+            zoneAtWorld(Number(url.searchParams.get("map")), Number(url.searchParams.get("x")), Number(url.searchParams.get("y"))) ?? { zone: 0 },
+    },
+    {
+        // Первый запуск: что распаковывается прямо сейчас и что осталось.
+        method: "GET",
+        path: /^\/api\/firstrun$/,
+        handle: () => firstRunStatus(),
+    },
+    {
+        // Повторить распаковку вручную (например, после смены клиента).
+        method: "POST",
+        path: /^\/api\/firstrun$/,
+        handle: async (_match, request) => startFirstRun({ force: Boolean((await readBody(request)).force) }),
     },
     {
         method: "GET",
@@ -432,8 +498,17 @@ const ROUTES = [
     },
     {
         method: "GET",
-        path: /^\/api\/import\/([a-z]+)\/(\d+)$/,
-        handle: async (match) => ({ entity: await importEntity(match[1], Number(match[2])) }),
+        path: /^\/api\/import\/([a-z-]+)\/(\d+)$/,
+        // recipe — какой именно рецепт раздела нужен: у профессии это «рецепт крафта»
+        // или «профессия целиком», и по одному номеру их не различить.
+        handle: async (match, _request, url) => ({ entity: await importEntity(match[1], Number(match[2]), url.searchParams.get("recipe") ?? "") }),
+    },
+    {
+        // Что можно взять из игры в разделах без своего поиска: профессии,
+        // достижения, игровые события, ветки талантов.
+        method: "GET",
+        path: /^\/api\/import-list\/([a-z]+)$/,
+        handle: (match) => importList(match[1]),
     },
     {
         method: "GET",
@@ -533,9 +608,15 @@ const ROUTES = [
             const moduleName = decodeURIComponent(match[1]);
             const body = await readBody(request);
             if (!body.entity?.kind) throw new Error("Не указан тип контента.");
-            const saved = saveEntity(moduleName, body.entity);
-            // Экран интерфейса переехал под новым именем — файл логики забираем с собой
-            if (saved.kind === "addon" && saved.movedFrom) renameAddonLogic(moduleName, saved.movedFrom, saved.id);
+            // У экрана интерфейса имя окна тянется за идентификатором, пока его не задали
+            // руками: решаем это до записи на диск, чтобы сохранение осталось одним.
+            const stored = body.entity.kind === "addon" ? readEntity(moduleName, "addon", body.entity.previousId || body.entity.id) : null;
+            const rename = body.entity.kind === "addon" ? prepareAddonRename(body.entity, stored) : { entity: body.entity, oldName: "", newName: "" };
+            const saved = saveEntity(moduleName, rename.entity);
+            // Файл логики принадлежит человеку: при переезде записи он едет следом, а при
+            // смене имени окна ему правят импорт и create<Имя> — без этого аддон перестаёт
+            // собираться из-за ссылки на исчезнувший generated/ui.
+            if (saved.kind === "addon") renameAddonLogic(moduleName, saved.movedFrom || saved.id, saved.id, rename.oldName, rename.newName);
             return { entity: saved };
         },
     },
@@ -657,6 +738,22 @@ function serveStatic(request, response, url) {
         }
         if (!file) {
             response.writeHead(404).end("no icon");
+            return true;
+        }
+        sendFile(response, file);
+        return true;
+    }
+
+    // Карта зоны: /worldmap/30.png — склеивается из плиток клиента по первому запросу
+    if (url.pathname.startsWith("/worldmap/")) {
+        let file = "";
+        try {
+            file = zoneTile(Number(url.pathname.slice("/worldmap/".length).replace(/\.png$/i, "")));
+        } catch {
+            file = "";
+        }
+        if (!file) {
+            response.writeHead(404).end("no map");
             return true;
         }
         sendFile(response, file);
@@ -800,6 +897,13 @@ function start() {
                 iconCatalog();
             } catch (error) {
                 console.warn(`[студия] справочники пока недоступны: ${error.message}`);
+            }
+            // В репозитории лежит только код: ассеты клиента студия достаёт сама
+            // при первом запуске. Дальше эта проверка ничего не делает.
+            try {
+                firstRunOnStart();
+            } catch (error) {
+                console.warn(`[студия] первый запуск: ${error.message}`);
             }
         }, 50);
     });

@@ -2,7 +2,7 @@
 
 import { actionOf, eventOf, targetOf } from "../../shared/behaviors.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
-import { enumKey, hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, enumKey, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
 
 const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
@@ -224,7 +224,8 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
     writer.banner(ir.name?.ru || ir.id, ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
-    writer.line(`export const ${variable} = std.CreatureTemplates.create(${createArgs.join(", ")});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, "std.CreatureTemplates", createArgs)};`);
     writer.blank();
 
     if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
@@ -237,7 +238,7 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
         writer.line("// Внешний вид: номер модели существа-донора.");
         writer.line(`${variable}.Models.addIds(${ir.model});`);
     } else if (!ir.parent) {
-        warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — существо будет невидимым.`);
+        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — существо будет невидимым.`);
     }
 
     if (ir.level) writer.line(`${variable}.Level.set(${ir.level.min}, ${ir.level.max});`);

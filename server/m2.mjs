@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { hasContent, safePath } from "./textures.mjs";
+import { cachedMesh, storeMesh } from "./meshcache.mjs";
 
 const TEMP_ROOT = join(STUDIO_ROOT, "cache", "m2.tmp");
 
@@ -88,12 +89,18 @@ export function modelMesh(modelPath) {
 export function modelMeshAny(candidates) {
     const models = (Array.isArray(candidates) ? candidates : [candidates]).map(modelPathOf).filter(Boolean);
     if (models.length === 0) return null;
+    // Разобранное уже лежит рядом: в кэш попадает только тот путь, который нашёлся,
+    // так что попадание сразу отвечает и на вопрос «какой из кандидатов верный».
+    for (const model of models) {
+        const cached = cachedMesh(model);
+        if (cached) return cached;
+    }
     // Вид модели лежит отдельным файлом: <модель без .m2>00.skin
     const skinOf = (model) => `${model.slice(0, -3)}00.skin`;
     const files = extractFiles(models.flatMap((model) => [model, skinOf(model)]));
     for (const model of models) {
         const mesh = meshOf(model, files?.get(model), files?.get(skinOf(model)));
-        if (mesh) return mesh;
+        if (mesh) return storeMesh(model, mesh);
     }
     return null;
 }
@@ -131,12 +138,16 @@ function meshOf(model, data, skin) {
         bounds.max[2] = Math.max(bounds.max[2], -y);
     }
 
-    // Имена текстур модели: тип 0 — файл прописан внутри модели.
+    // Имена текстур модели (см. типы слотов ниже).
     const textureArray = readArray(data, HEADER.textures);
     const textures = [];
+    const textureTypes = [];
     for (let index = 0; index < textureArray.size; index++) {
         const at = textureArray.offset + index * 16;
         if (at + 16 > data.length) break;
+        // Тип слота: 0 — имя в самой модели, 1 — склеенное тело персонажа,
+        // 2 — надетая вещь, 6 — волосы, 11..13 — «шкуры» из CreatureDisplayInfo.
+        textureTypes.push(data.readUInt32LE(at));
         const name = readArray(data, at + 8);
         const value = name.size && name.offset + name.size <= data.length ? data.toString("latin1", name.offset, name.offset + name.size).replace(/\0+$/, "") : "";
         textures.push(value);
@@ -189,7 +200,7 @@ function meshOf(model, data, skin) {
         parts.push({ start: 0, count: indices.length, texture: 0 });
     }
 
-    return { model, positions, normals, uvs, indices, parts, textures, bounds };
+    return { model, positions, normals, uvs, indices, parts, textures, textureTypes, bounds };
 }
 
 /** Есть ли у клиента распакованный инструмент для чтения архивов. */

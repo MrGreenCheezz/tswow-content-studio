@@ -1,7 +1,7 @@
 // Печать кода ремесла: рецепты крафта и новые профессии.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 
 export function emitProfession(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
@@ -36,7 +36,8 @@ export function emitProfession(ir, _catalog, _moduleName, warnings = []) {
 
     const variable = constantName("RECIPE", ir.id);
     writer.banner(ir.name?.ru || ir.id, ir.comment);
-    writer.line(`export const ${variable} = std.Professions.create(MODULE, ${quote(ir.id)});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, "std.Professions", ["MODULE", quote(ir.id)])};`);
     writer.blank();
     if (ir.name?.ru || ir.name?.en) {
         writer.line(`${variable}.Name.set({ ruRU: ${quote(ir.name.ru || ir.name.en)}, enGB: ${quote(ir.name.en || ir.name.ru)} });`);

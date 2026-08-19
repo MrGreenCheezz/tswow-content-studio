@@ -11,7 +11,7 @@
 
 import { api } from "./api.mjs";
 import { iconShortName, iconUrl, pickSpell, refBadge } from "./pickers.mjs";
-import { h, mount, plain, toast } from "./ui.mjs";
+import { h, plain, remount, toast } from "./ui.mjs";
 import { t } from "/shared/i18n.mjs";
 import { isLocalRef } from "/shared/model.mjs";
 import {
@@ -371,7 +371,9 @@ export function renderTalentGrid(field, values, onChange, ctx, renderList) {
         // lua-ошибок при каждом открытии вкладки талантов.
         const problems = talentProblems(list, state.stock);
 
-        mount(
+        // remount: перерисовка идёт на каждый щелчок по плитке, а доска шире экрана —
+        // без сохранения прокрутки её каждый раз отматывает к первой колонке.
+        remount(
             host,
             h("label", { class: "title" }, field.label),
             h("div", { class: "hint", style: { marginBottom: "8px" } }, "Ряды сверху вниз, колонки слева направо — как во вкладке талантов игры. Пустая клетка — поставить талант, плитку можно перетащить, стрелка показывает, что от чего зависит."),
@@ -385,7 +387,7 @@ export function renderTalentGrid(field, values, onChange, ctx, renderList) {
                 : null,
             toolbar,
             state.mode === "grid"
-                ? h("div", { class: "talent-layout" }, h("div", { class: "talent-board" }, grid), editor())
+                ? h("div", { class: "talent-layout" }, h("div", { class: "talent-board", dataset: { scrollKey: "talent-board" } }, grid), editor())
                 : renderList(),
         );
     }

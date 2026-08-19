@@ -1,7 +1,7 @@
 // Сборка готовых файлов датаскриптов из сущностей контента.
 
 import { isLocalRef, KINDS, quote, slugify } from "../../shared/model.mjs";
-import { KIND_RECIPES } from "../../shared/recipes/index.mjs";
+import { KIND_RECIPES, recipeDefaults } from "../../shared/recipes/index.mjs";
 import { buildEntityCatalog } from "../catalog/entities.mjs";
 import { emitAchievement } from "./achievement.mjs";
 import { emitClasskit } from "./classkit.mjs";
@@ -55,7 +55,19 @@ export function buildIR(entity) {
     }
     const recipes = KIND_RECIPES[entity.kind];
     if (!recipes) throw new Error(`Тип контента «${entity.kind}» пока не поддерживается конструктором.`);
-    return recipes.build(entity);
+    const ir = recipes.build(entity);
+    // Правка игрового оригинала: тот же рецепт, но запись загружается (std.X.load),
+    // а не создаётся заново. tswow это разрешает у всех реестров.
+    //
+    // Признак кладётся в отдельное поле: ir.mode у разделов «Мир», «Профессии»
+    // и «Классы» занят вариантом рецепта («game-event», «craft», «talent-tree»),
+    // и запись «modify» туда ломала бы выбор ветки в генераторе.
+    if (entity.mode === "modify" && Number(entity.target) > 0) {
+        ir.edit = true;
+        ir.editTarget = Number(entity.target);
+        ir.parent = 0;
+    }
+    return ir;
 }
 
 /** Код одной сущности (для предпросмотра). */
@@ -65,7 +77,86 @@ export function emitEntity(entity, catalog, moduleName) {
     if (!emitter) throw new Error(`Тип контента «${entity.kind}» пока не поддерживается конструктором.`);
     const ir = buildIR(entity);
     const result = emitter(ir, catalog, moduleName, warnings);
+    // Правка игровой записи должна менять только то, что человек тронул: рецепт
+    // подставляет свои значения по умолчанию, и без этой чистки правка Хоггера
+    // сбросила бы ему уровень, фракцию и всё остальное к заготовке рецепта.
+    if (entity.kind !== "generic" && ir.edit) {
+        result.code = onlyChanged(result.code, baselineCode(entity, catalog, moduleName));
+        // Рецепт мог правку не поддержать (у него своя процедура создания) — скажем
+        // прямо. Ищем именно загрузку нашей записи: у иных рецептов есть свои load()
+        // (профессия у рецепта крафта, зона у рыбного места), и они правкой не считаются.
+        if (!result.code.includes(`.load(${ir.editTarget})`)) {
+            warnings.push(`«${entity.name?.ru || entity.id}»: этот рецепт правит запись не через load — код создаёт новую запись, а не меняет игровую. Снимите режим правки.`);
+        }
+    }
     return { ...result, warnings, ir };
+}
+
+/** Тот же рецепт с нетронутыми значениями — с чем сравнивать правку. */
+function baselineCode(entity, catalog, moduleName) {
+    try {
+        const recipes = KIND_RECIPES[entity.kind];
+        const recipe = recipes?.recipes.find((item) => item.id === entity.recipe) ?? recipes?.recipes[0];
+        if (!recipe) return "";
+        // Название печатается, только если его просили сменить в игре: обычно это
+        // подпись для списка студии, а не новое имя записи.
+        const name = entity.renameInGame ? { ru: "", en: "" } : entity.name;
+        const plain = { ...entity, name, description: entity.renameInGame ? { ru: "", en: "" } : entity.description, params: recipeDefaults(recipe) };
+        return EMITTERS[entity.kind](buildIR(plain), catalog, moduleName, []).code;
+    } catch {
+        // Не вышло — лучше напечатать всё, чем потерять правку.
+        return "";
+    }
+}
+
+/**
+ * Куски кода: строка-предложение или блок в фигурных скобках целиком.
+ * Резать блоки построчно нельзя — получится незакрывающийся код.
+ */
+function chunks(code) {
+    const lines = String(code).split("\n");
+    const out = [];
+    let buffer = [];
+    let depth = 0;
+    for (const line of lines) {
+        buffer.push(line);
+        depth += (line.match(/[({[]/g) ?? []).length - (line.match(/[)}\]]/g) ?? []).length;
+        if (depth <= 0) {
+            out.push(buffer.join("\n"));
+            buffer = [];
+            depth = 0;
+        }
+    }
+    if (buffer.length) out.push(buffer.join("\n"));
+    return out;
+}
+
+/** Оставить только те куски, которых нет в «нетронутом» варианте. */
+function onlyChanged(code, baseline) {
+    if (!baseline) return code;
+    const seen = new Map();
+    for (const chunk of chunks(baseline)) {
+        const key = chunk.trim();
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    const kept = [];
+    let header = true;
+    for (const chunk of chunks(code)) {
+        const key = chunk.trim();
+        // Шапка (комментарии рецепта и сама строка load) остаётся всегда.
+        if (header) {
+            kept.push(chunk);
+            if (key.includes("export const")) header = false;
+            continue;
+        }
+        const left = seen.get(key) ?? 0;
+        if (left > 0 && key !== "") {
+            seen.set(key, left - 1);
+            continue;
+        }
+        kept.push(chunk);
+    }
+    return kept.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /** Идентификаторы записей ЭТОГО ЖЕ раздела, на которые ссылается запись. */

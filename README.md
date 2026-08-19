@@ -62,6 +62,17 @@ That is the whole setup. There is nothing to install: the studio finds the Node.
 tswow, and it has no dependencies of its own. If tswow lives somewhere else, set the path in the
 interface — it is saved to `studio.config.json`.
 
+**The first launch takes a couple of minutes.** This repository ships code only: the game assets
+belong to Blizzard and cannot be redistributed. So the studio pulls icons and interface textures out
+of your own client on first start — in the background, with progress shown under Settings. FrameXML
+sources usually need no extraction at all: tswow unpacks them while building the dataset
+(`<dataset>/luaxml_source/Interface`), and the studio reads them straight from there — faster and
+more complete, because the file list inside the client MPQs is incomplete. Its own extraction stays
+as a fallback, for an installation whose dataset has never been built. After that everything comes
+from the local cache, and a repeat run only fetches what is missing. The same without the studio:
+`unpack.bat all`. Zone maps and parsed models are unpacked on demand, the first time you open a zone
+or an appearance.
+
 <details>
 <summary>Running it manually / on a different port</summary>
 
@@ -174,6 +185,14 @@ runes/totems, minimap, buffs, action bars, micro menu, bags, chat, cast bar, tim
 are drawn **as they are in the client**, from the FrameXML tree with real textures, fonts, sample
 icons, portraits and bar colors.
 
+The list on the left is not limited to those thirty windows: the **“Add a client window…”** button
+opens a search across all 270 top-level FrameXML windows — merchant, bank, mail, quest log, the
+achievement window and the rest. An added window is stored in the draft itself, is drawn on the
+canvas only while selected (otherwise it would cover the whole HUD), and is removed with the bin
+button next to it. Windows from load-on-demand Blizzard addons (`Blizzard_AchievementUI` and the
+like) do not exist yet when you enter the world, so the studio also listens for `ADDON_LOADED` —
+without it the tweak would silently fail to apply.
+
 Drag to move (`ClearAllPoints` + `SetPoint` + `SetUserPlaced`), set scale and transparency, hide what
 you don't want (the frame is reparented to a hidden parent, so Blizzard code cannot bring it back),
 swap health/mana bar textures. Then go deeper into **window parts**: click a portrait, border, label,
@@ -213,7 +232,8 @@ buttons and fonts, and the texture picker gains "Popular", folders and search.
 
 Your own images are BLPs in `modules/<module>/assets/Interface/…`, referenced by the same kind of path.
 
-The *Modify the default UI* canvas additionally needs the extracted FrameXML sources.
+The *Modify the default UI* canvas needs the FrameXML sources: the studio takes them from
+`<dataset>/luaxml_source`, or extracts them from the client itself if the dataset is not built yet.
 
 </details>
 

@@ -37,9 +37,19 @@ export function buildAddonIR(entity) {
     const params = entity.params ?? {};
     if (params.mode === "blizzard") {
         // Правки штатного интерфейса: список фреймов с флагами
+        // Окно правки бывает и не из зашитого списка: человек мог добавить любое окно
+        // клиента, и тогда подпись, полосы и аддон-владелец лежат в params.frames.
+        const added = Array.isArray(params.frames) ? params.frames : [];
         const tweaks = (Array.isArray(params.tweaks) ? params.tweaks : []).map((tweak) => {
-            const known = BLIZZARD_FRAMES.find((frame) => frame.name === tweak.name);
-            return { ...tweak, label: known?.label ?? tweak.label ?? tweak.name, bars: known?.bars ?? tweak.bars ?? [] };
+            const known = BLIZZARD_FRAMES.find((frame) => frame.name === tweak.name) ?? added.find((frame) => frame.name === tweak.name);
+            return {
+                ...tweak,
+                label: known?.label ?? tweak.label ?? tweak.name,
+                bars: known?.bars ?? tweak.bars ?? [],
+                // Аддон-владелец: окна подгружаемых аддонов существуют не с самого входа
+                // в мир, и правки для них приходится применять по их загрузке.
+                addon: known?.addon ?? tweak.addon ?? "",
+            };
         });
         return { kind: "addon", mode: "blizzard", id: entity.id, name: entity.name ?? {}, tweaks };
     }
@@ -95,21 +105,84 @@ export function archiveAddonLogic(moduleName, id) {
 }
 
 /**
+ * Готовит запись экрана к переезду под новым идентификатором.
+ *
+ * Имя окна (`params.screen.name`) — это имя генерируемого файла, функции `create<Имя>`
+ * и глобального фрейма в игре, а идентификатор записи — имя файла логики. Пока имя
+ * окна никто не задавал руками, оно идёт за идентификатором: иначе после переименования
+ * запись зовётся по-новому, а окно в игре — по-старому, и вернуть его нечем (поля имени
+ * в дизайнере нет). Если же имя задано своё, переименование записи его не трогает.
+ *
+ * @param {object} entity запись как её прислала форма (с previousId)
+ * @param {object} [stored] та же запись, как она лежит на диске сейчас
+ * @returns {{entity: object, oldName: string, newName: string}} запись для сохранения и
+ *          старое/новое имя экрана — по ним перенацеливается файл логики
+ */
+export function prepareAddonRename(entity, stored = null) {
+    const previousId = entity?.previousId || entity?.id || "";
+    const same = { entity, oldName: "", newName: "" };
+    if (!entity || entity.params?.mode === "blizzard") return same;
+
+    // Как экран называется сейчас: имя из записи на диске, а до первой сборки —
+    // выведенное из идентификатора.
+    const oldName = pascalCase(stored?.params?.screen?.name || previousId);
+    const screen = entity.params?.screen;
+    if (screen?.name) {
+        // Имя задано в форме — оно и есть новое, менять запись не нужно.
+        const newName = pascalCase(screen.name);
+        return newName === oldName ? same : { entity, oldName, newName };
+    }
+
+    // Имени нет: оно идёт за идентификатором, иначе после переименования запись
+    // зовётся по-новому, а окно в игре — по-старому.
+    const newName = pascalCase(entity.id);
+    if (newName === oldName) return same;
+    return {
+        entity: { ...entity, params: { ...entity.params, screen: { ...(screen ?? {}), name: newName } } },
+        oldName,
+        newName,
+    };
+}
+
+/**
+ * Перенацеливает файл логики на новое имя экрана.
+ * Отдельно от работы с диском, потому что вся суть здесь — две замены в тексте,
+ * и проверять их удобнее без модуля на диске.
+ */
+export function retargetLogicSource(text, oldName, newName) {
+    if (!oldName || !newName || oldName === newName) return text;
+    return text.replaceAll(`/generated/ui/${oldName}`, `/generated/ui/${newName}`).replaceAll(`create${oldName}`, `create${newName}`);
+}
+
+/**
  * Переименование экрана: файл логики принадлежит человеку и привязан к id записи —
  * без переезда он остался бы сиротой (и предупреждал бы о пропавшем экране), а рядом
  * появилась бы пустая заготовка с новым именем.
+ *
+ * Внутри файла правим ровно столько, сколько нужно: импорт и вызов `create<Имя>` живут
+ * не под идентификатором записи, а под именем окна. Раньше здесь стоял pascalCase(id) —
+ * у записи с заданным именем окна это меняло верный импорт на несуществующий, и весь
+ * аддон переставал собираться.
  * @returns {string} новое имя файла, если переезд состоялся
  */
-export function renameAddonLogic(moduleName, oldId, newId) {
-    if (!oldId || !newId || oldId === newId) return "";
+export function renameAddonLogic(moduleName, oldId, newId, oldName = "", newName = "") {
+    if (!oldId || !newId) return "";
     const root = addonDir(moduleName);
     const from = join(root, `${oldId}.logic.ts`);
     const to = join(root, `${newId}.logic.ts`);
-    if (!existsSync(from) || existsSync(to)) return "";
+    if (!existsSync(from)) return "";
+    if (from !== to && existsSync(to)) return "";
     try {
-        // Импорт внутри файла тоже смотрит на имя экрана — правим вместе с переездом
-        const text = readFileSync(from, "utf8");
-        writeFileSync(to, text.replaceAll(`/generated/ui/${pascalCase(oldId)}`, `/generated/ui/${pascalCase(newId)}`), "utf8");
+        const before = readFileSync(from, "utf8");
+        const after = retargetLogicSource(before, oldName, newName);
+        // Идентификатор мог остаться прежним: тогда переезда нет, но имя окна сменилось,
+        // и файл логики всё равно смотрит на исчезнувший generated/ui.
+        if (from === to) {
+            if (after === before) return "";
+            writeFileSync(from, after, "utf8");
+            return `${newId}.logic.ts`;
+        }
+        writeFileSync(to, after, "utf8");
         rmSync(from);
         return `${newId}.logic.ts`;
     } catch {

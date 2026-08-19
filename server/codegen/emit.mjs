@@ -177,3 +177,28 @@ export function fileHeader(title, moduleName) {
         "",
     ].join("\n");
 }
+
+/**
+ * Как запись попадает в код: создаётся заново или загружается существующая.
+ *
+ * tswow разрешает править то, что уже есть в игре: у каждого реестра есть
+ * `load(номер)`, и дальше запись настраивается теми же вызовами, что и новая.
+ * Разница только в первой строке — её и выбираем здесь.
+ *
+ * @param {object} ir описание записи (mode: "modify" и target — что править)
+ * @param {string} registry путь реестра, например "std.Spells"
+ * @param {string[]} createArgs аргументы create() для обычного режима
+ */
+export function entryExpression(ir, registry, createArgs) {
+    const target = Number(ir?.editTarget) || 0;
+    if (ir?.edit && target > 0) return `${registry}.load(${target})`;
+    return `${registry}.create(${createArgs.join(", ")})`;
+}
+
+/** Пояснение над записью, которая правит игровой оригинал. */
+export function modifyBanner(ir, writer) {
+    if (!ir?.edit) return false;
+    writer.line(`// Правится запись игры №${Number(ir.editTarget) || 0}: меняются только поля ниже,`);
+    writer.line("// остальное остаётся как в оригинале. Правка видна всем, кто её использует.");
+    return true;
+}

@@ -178,6 +178,10 @@ export function renderModel(canvas, mesh, textureUrl) {
         const type = wide && ext ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
         const stride = type === gl.UNSIGNED_INT ? 4 : 2;
         for (const part of mesh.parts ?? []) {
+            // Слот «надетая вещь» (тип 2) у показа существа пуст: плащ и броня
+            // приходят от предметов. Рисовать его нечем — иначе в воздухе висит
+            // бежевое пятно там, где должен быть плащ.
+            if (mesh.textureTypes?.[part.texture] === 2 && !(mesh.textures ?? [])[part.texture]) continue;
             const texture = textures[part.texture] ?? null;
             gl.uniform1f(uHasTexture, texture?.ready ? 1 : 0);
             if (texture?.ready) {

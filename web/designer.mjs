@@ -6,11 +6,12 @@
 import { api } from "./api.mjs";
 import { t } from "/shared/i18n.mjs";
 import { pickIcon } from "./pickers.mjs";
-import { h, modal, mount, plain, toast } from "./ui.mjs";
+import { confirmDialog, h, modal, mount, plain, remount, toast } from "./ui.mjs";
 import { layoutRects, renderScreen, textureUrl } from "./uipreview.mjs";
 import {
     ANCHOR_POINTS, ANCHOR_RU, BACKDROP_PRESETS, BUTTON_TEMPLATES, FONT_OBJECTS, LAYERS, POPULAR_TEXTURES, SCREEN, STRATA,
     SNIPPETS, WIDGET_ORDER, WIDGET_TYPES, BLIZZARD_FRAMES, anchorRect, defaultScreen, findWidget, flattenWidgets, newWidget, pascalCase,
+    renameBranchIds,
 } from "/shared/ui-model.mjs";
 import { pickDatabaseEntry, pickSpell, refBadge } from "./pickers.mjs";
 import { renderBlizzardEditor as renderBlizzardEditorImpl } from "./blizzard-editor.mjs";
@@ -23,6 +24,8 @@ const local = {
     textures: { checked: false, extracted: 0, running: false },
     history: [],
     historyAt: -1,
+    historyMerge: "",
+    historyMergeAt: 0,
     clipboard: null,
     grid: 0,
     background: localStorage.getItem("studio.designer.bg") || "",
@@ -98,12 +101,26 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
 
     const changed = (options = { silent: true }) => {
         onChange(options);
-        pushHistory();
+        pushHistory(options.merge ?? "");
     };
-    /** История правок экрана (Ctrl+Z / Ctrl+Y). Снимки — JSON всего экрана. */
-    function pushHistory() {
+    /**
+     * История правок экрана (Ctrl+Z / Ctrl+Y). Снимки — JSON всего экрана.
+     *
+     * Правки одного поля подряд сливаются в один снимок: набранный заголовок — это
+     * десятки нажатий, а история всего на 60 шагов, и без слияния она вымывала всю
+     * работу над раскладкой ещё до того, как человек допишет слово.
+     */
+    function pushHistory(mergeKey = "") {
         const snapshot = JSON.stringify(screen);
         if (local.history[local.historyAt] === snapshot) return;
+        const now = Date.now();
+        const merges = Boolean(mergeKey) && local.historyMerge === mergeKey && now - local.historyMergeAt < 1500 && local.historyAt >= 0;
+        local.historyMerge = mergeKey;
+        local.historyMergeAt = now;
+        if (merges) {
+            local.history[local.historyAt] = snapshot;
+            return;
+        }
         local.history = local.history.slice(0, local.historyAt + 1);
         local.history.push(snapshot);
         if (local.history.length > 60) local.history.shift();
@@ -113,6 +130,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         const at = local.historyAt + step;
         if (at < 0 || at >= local.history.length) return;
         local.historyAt = at;
+        local.historyMerge = "";
         const restored = JSON.parse(local.history[at]);
         for (const key of Object.keys(screen)) delete screen[key];
         Object.assign(screen, restored);
@@ -132,9 +150,11 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
     const propsHost = h("div", { class: "designer-props-host" });
     local.nodes = { canvasHost, treeHost, propsHost };
 
-    const refreshCanvas = () => mount(canvasHost, buildCanvas());
-    const refreshTree = () => mount(treeHost, ...buildTree());
-    const refreshProps = () => mount(propsHost, ...buildProps());
+    // remount вместо mount: перерисовка не должна отматывать холст в угол, а список
+    // свойств — в начало, иначе после каждого щелчка человек ищет, где он был.
+    const refreshCanvas = () => remount(canvasHost, buildCanvas());
+    const refreshTree = () => remount(treeHost, ...buildTree());
+    const refreshProps = () => remount(propsHost, ...buildProps());
     const refreshAll = () => {
         refreshCanvas();
         refreshTree();
@@ -143,6 +163,9 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
     const select = (id) => {
         local.selectedId = id ?? "root";
         refreshAll();
+        // Клавиши (Delete, стрелки, Ctrl+D) слушает холст, а выбирают виджет чаще в
+        // дереве — без переноса фокуса выбранное там не удалялось и не двигалось.
+        canvasHost.focus({ preventScroll: true });
     };
 
     // ── Холст ──────────────────────────────────────────────────────────────
@@ -170,7 +193,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         });
         const frameStyle = { width: `${SCREEN.width * scale}px`, height: `${SCREEN.height * scale}px` };
         if (local.background) Object.assign(frameStyle, { backgroundImage: `url("${local.background}")`, backgroundSize: "100% 100%" });
-        return h("div", { class: "designer-canvas-scroll" }, h("div", { class: "designer-canvas-frame", style: frameStyle }, node));
+        return h("div", { class: "designer-canvas-scroll", dataset: { scrollKey: "designer-canvas" } }, h("div", { class: "designer-canvas-frame", style: frameStyle }, node));
     }
 
     let dragging = null;
@@ -261,6 +284,10 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         let counter = 1;
         while (ids.has(`${base}-${counter}`)) counter++;
         return `${base}-${counter}`;
+    }
+    /** Свежие id для копии ветки: занятые берём из текущего экрана. */
+    function renameBranch(widget) {
+        renameBranchIds(widget, new Set(flattenWidgets(screen).map((entry) => entry.widget.id)));
     }
     function addWidget(type, patch = null) {
         const parent = containerFor(local.selectedId);
@@ -438,6 +465,12 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         found.parent.children = found.parent.children.filter((child) => child.id !== id);
         target.widget.children.push(found.widget);
         if (found.widget.anchor?.relativeTo !== "parent") found.widget.anchor.relativeTo = "parent";
+        // Кто цеплялся за перенесённого и остался в прежнем контейнере, потерял опору:
+        // якорь работает между соседями, и генератор молча откатит их на родителя.
+        const siblings = new Set(target.widget.children.map((child) => child.id));
+        for (const entry of flattenWidgets(screen)) {
+            if (entry.widget.anchor?.relativeTo === id && !siblings.has(entry.widget.id)) entry.widget.anchor.relativeTo = "parent";
+        }
         refreshAll();
         changed();
     }
@@ -445,11 +478,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         if (!local.clipboard) return;
         const copy = JSON.parse(local.clipboard);
         const parent = containerFor(local.selectedId);
-        const rename = (widget) => {
-            widget.id = uniqueId(widget.id.replace(/-\d+$/, ""));
-            for (const child of widget.children ?? []) rename(child);
-        };
-        rename(copy);
+        renameBranch(copy);
         copy.anchor = { ...copy.anchor, relativeTo: "parent" };
         parent.children.push(copy);
         local.selectedId = copy.id;
@@ -498,11 +527,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         const found = findWidget(screen, id);
         if (!found?.parent) return;
         const copy = JSON.parse(JSON.stringify(found.widget));
-        const rename = (widget) => {
-            widget.id = uniqueId(widget.id.replace(/-\d+$/, ""));
-            for (const child of widget.children ?? []) rename(child);
-        };
-        rename(copy);
+        renameBranch(copy);
         copy.anchor.x = (Number(copy.anchor.x) || 0) + 12;
         copy.anchor.y = (Number(copy.anchor.y) || 0) - 12;
         found.parent.children.push(copy);
@@ -545,7 +570,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             object[key] = input.value === "" ? 0 : Number(input.value);
             after?.();
             refreshCanvas();
-            changed();
+            changed({ silent: true, merge: `${object.id ?? "screen"}:${key}` });
         });
         return input;
     };
@@ -555,7 +580,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             object[key] = input.value;
             after?.();
             refreshCanvas();
-            changed();
+            changed({ silent: true, merge: `${object.id ?? "screen"}:${key}` });
         });
         return input;
     };
@@ -563,13 +588,15 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         object[key] = object[key] && typeof object[key] === "object" ? object[key] : { ru: String(object[key] ?? ""), en: "" };
         const ru = h("input", { type: "text", value: object[key].ru ?? "", placeholder: "По-русски" });
         const en = h("input", { type: "text", value: object[key].en ?? "", placeholder: "English (необязательно)" });
-        ru.addEventListener("input", () => { object[key].ru = ru.value; refreshCanvas(); refreshTreeSoft(); changed(); });
-        en.addEventListener("input", () => { object[key].en = en.value; changed(); });
+        ru.addEventListener("input", () => { object[key].ru = ru.value; refreshCanvas(); refreshTreeSoft(); changed({ silent: true, merge: `${object.id ?? "screen"}:${key}:ru` }); });
+        en.addEventListener("input", () => { object[key].en = en.value; changed({ silent: true, merge: `${object.id ?? "screen"}:${key}:en` }); });
         return h("div", { class: "field-row" }, ru, en);
     };
     const refreshTreeSoft = () => refreshTree();
+    // Поля со списком и флажки перерисовывают панель свойств собой же — ключ фокуса
+    // возвращает курсор в то поле, которое человек только что тронул.
     const selectInput = (object, key, options, { after, numeric = false } = {}) => {
-        const select = h("select", {}, ...options.map((option) => h("option", { value: String(option.value), selected: String(object[key] ?? "") === String(option.value) }, option.label)));
+        const select = h("select", { dataset: { focusKey: `prop:${key}` } }, ...options.map((option) => h("option", { value: String(option.value), selected: String(object[key] ?? "") === String(option.value) }, option.label)));
         select.addEventListener("change", () => {
             object[key] = numeric ? Number(select.value) : select.value;
             after?.();
@@ -580,7 +607,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
         return select;
     };
     const boolInput = (object, key, label, { after } = {}) => {
-        const input = h("input", { type: "checkbox", checked: Boolean(object[key]) });
+        const input = h("input", { type: "checkbox", checked: Boolean(object[key]), dataset: { focusKey: `prop:${key}` } });
         input.addEventListener("change", () => {
             object[key] = input.checked;
             after?.();
@@ -696,7 +723,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             blocks.push(field("Внутри", parentSelect));
         }
 
-        blocks.push(field("Название (для кода и дерева)", textInput(widget, "name", { placeholder: isRoot ? "MyWindow" : "например: кнопка ОК", after: () => { if (isRoot) widget.name = pascalCase(widget.name || draft.id); refreshTree(); } }), isRoot ? "Глобальное имя окна в клиенте (латиница)." : "Подпись для себя; в коде виджет доступен как ui.<id>."));
+        blocks.push(field("Название (для кода и дерева)", textInput(widget, "name", { placeholder: isRoot ? "MyWindow" : "например: кнопка ОК", after: () => { if (isRoot) widget.name = pascalCase(widget.name || draft.id); refreshTree(); } }), isRoot ? "Глобальное имя окна в клиенте и create<Имя> в файле логики (латиница). При смене студия правит файл логики сама." : "Подпись для себя; в коде виджет доступен как ui.<id>."));
         blocks.push(h("div", { class: "field-row" }, field("Ширина", numberInput(widget, "width", { min: 1 })), field("Высота", numberInput(widget, "height", { min: 1 }))));
         blocks.push(h("div", { class: "section-title" }, "Положение (якорь)"));
         blocks.push(anchorEditor(widget, parent ?? { id: "screen", children: [] }));
@@ -804,7 +831,17 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                 blocks.push(h("div", { class: "field-row" }, field("Минимум", numberInput(widget, "min")), field("Максимум", numberInput(widget, "max"))));
                 blocks.push(field("Значение (для предпросмотра)", numberInput(widget, "value")));
                 blocks.push(boolInput(widget, "showText", "Показывать «значение / максимум»"));
-                blocks.push(h("div", { class: "hint" }, t("Значение полосы задаётся из кода: ui.{1}.SetValue(…) в файле логики.", { 1: camel(widget.id) })));
+                blocks.push(
+                    h(
+                        "div",
+                        { class: "hint" },
+                        // У заготовок бывает готовая привязка к живым данным: молчать о ней нельзя —
+                        // человек не поймёт, почему полоса живёт своей жизнью.
+                        widget.bind
+                            ? t("Полоса привязана к живым данным ({1}) и обновляется сама. Привязка задаётся в записи экрана, в дизайнере её полей нет.", { 1: widget.bind })
+                            : t("Значение полосы задаётся из кода: ui.{1}.SetValue(…) в файле логики.", { 1: camel(widget.id) }),
+                    ),
+                );
                 break;
             }
             case "ItemButton": {
@@ -855,6 +892,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
     const settings = draft.params;
     const slashInput = h("input", { type: "text", value: settings.slash ?? "", placeholder: "например: mywindow" });
     slashInput.addEventListener("input", () => { settings.slash = slashInput.value.replace(/^\/+/, ""); changed(); });
+
 
     // ── Панель текстур: распакованы ли ─────────────────────────────────────
     const texturesBanner = h("div", {});
@@ -916,7 +954,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
             h("h3", {}, "🖼️ Экран интерфейса"),
             h("div", { class: "field-row" },
                 field("Название экрана", locInput(draft, "name")),
-                h("div", { class: "field" }, h("label", { class: "title" }, "Идентификатор в модуле"), idInput, h("div", { class: "hint" }, "Имя записи на диске, файла логики и глобального окна. Правка этого поля переименовывает экран (запись переезжает), новый экран создаёт только кнопка «+ Новый экран».")),
+                h("div", { class: "field" }, h("label", { class: "title" }, "Идентификатор в модуле"), idInput, h("div", { class: "hint" }, "Имя записи на диске и файла логики. Правка переименовывает экран (запись переезжает), новый экран создаёт только кнопка «+ Новый экран».")),
             ),
             h("div", { class: "field-row" },
                 field("Команда чата (без слэша)", slashInput, "Открывает/закрывает окно: /имя. Пусто — только из кода."),
@@ -924,7 +962,7 @@ export function renderDesigner({ draft, ctx, onChange, idInput, moduleName }) {
                     "div",
                     { class: "field" },
                     h("label", { class: "title" }, "Поведение"),
-                    h("div", { class: "hint" }, "Дизайнер отвечает только за вид окна. Щелчки, события игры и обмен пакетами с сервером живут в файле логики addon/<id>.logic.ts: студия заводит там обработчик на каждый элемент и готовые заготовки событий и пакетов."),
+                    h("div", { class: "hint" }, "Дизайнер отвечает только за вид окна. Щелчки, события игры и обмен пакетами с сервером живут в файле логики addon/<id>.logic.ts: студия заводит там по обработчику на каждый элемент, а события и пакеты дописываются в этом же файле руками."),
                 ),
             ),
             texturesBanner,
@@ -1117,6 +1155,17 @@ export function pickTexture(current, moduleName = "") {
                                                   class: "btn small ghost",
                                                   title: "Удалить картинку из модуля",
                                                   onClick: async () => {
+                                                      // Путь картинки лежит в экранах обычной строкой: удалить молча —
+                                                      // значит оставить ссылку в никуда, а в игре зелёный квадрат.
+                                                      const used = item.usedBy ?? [];
+                                                      const ok = await confirmDialog(
+                                                          t("Удалить картинку «{1}»?", { 1: item.name }),
+                                                          used.length
+                                                              ? t("Её используют экраны: {1}. Там останется ссылка на несуществующую текстуру.", { 1: used.join(", ") })
+                                                              : "Файл BLP уйдёт из модуля вместе с исходным PNG. Отменить это нельзя.",
+                                                          "Удалить",
+                                                      );
+                                                      if (!ok) return;
                                                       try {
                                                           await api.removeModuleTexture(moduleName, item.name);
                                                           await loadMine();
@@ -1183,7 +1232,7 @@ export function pickTexture(current, moduleName = "") {
                 grid,
                 mine,
                 h("div", { style: { display: "flex", gap: "8px", marginTop: "10px" } }, manual, h("button", { class: "btn", onClick: () => close(manual.value.trim()) }, "Взять путь")),
-                h("div", { class: "hint" }, "Пути — как в клиенте, без расширения. Свою картинку студия сама переведёт в BLP и положит в assets модуля: в игре она появится после build addon и перезапуска клиента."),
+                h("div", { class: "hint" }, "Пути — как в клиенте, без расширения. Свою картинку студия сама переведёт в BLP и положит в assets модуля: в игре она появится после build data (папку assets к клиенту подключает именно она, а не build addon) и перезапуска клиента."),
             );
         },
     });

@@ -1,8 +1,11 @@
 // Исходники интерфейса Blizzard 3.3.5 (FrameXML и Blizzard_*-аддоны) для дизайнера аддонов.
 //
-// Из архивов клиента достаём Interface\FrameXML\*.xml|lua|toc и
-// Interface\AddOns\Blizzard_*\… (тем же mpqextractor'ом, что и текстуры), кладём как
-// есть в cache/framexml/Interface/…, а затем строим каталог cache/framexml/catalog.json:
+// Читаем их из <датасет>/luaxml_source/Interface — туда tswow распаковывает FrameXML
+// клиента при сборке датасета. Если датасет ещё не собран, достаём то же самое из архивов
+// клиента сами (Interface\FrameXML\*.xml|lua|toc и Interface\AddOns\Blizzard_*\…, тем же
+// mpqextractor'ом, что и текстуры) и кладём в cache/framexml/Interface/….
+//
+// По исходникам строим каталог cache/framexml/catalog.json:
 // шаблоны (virtual="true"), штатные окна (именованные фреймы верхнего уровня файла),
 // шрифты (<Font>) и события (RegisterEvent("…") / event == "…"). Каталог нужен, чтобы
 // в дизайнере подставлять inherits="UIPanelButtonTemplate", рисовать предпросмотр по
@@ -13,13 +16,36 @@
 
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { saveConfig, STUDIO_ROOT } from "./config.mjs";
+import { currentDataset, saveConfig, STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { extractorPath, hasContent, listClientArchives, run, safePath } from "./textures.mjs";
 
-/** Куда ложатся исходники: cache/framexml/Interface/FrameXML/…, cache/framexml/Interface/AddOns/Blizzard_X/… */
-export const FRAMEXML_ROOT = join(STUDIO_ROOT, "cache", "framexml");
-const CATALOG_FILE = join(FRAMEXML_ROOT, "catalog.json");
+/** Куда ложатся исходники, распакованные самой студией (запасной источник). */
+const CACHE_ROOT = join(STUDIO_ROOT, "cache", "framexml");
+const CATALOG_FILE = join(CACHE_ROOT, "catalog.json");
+
+/**
+ * Откуда читать исходники интерфейса клиента.
+ *
+ * tswow распаковывает FrameXML сам: при сборке датасета он лежит в
+ * `<датасет>/luaxml_source/Interface`. Файлы там те же байт в байт, но их больше —
+ * своя распаковка идёт по listfile архивов, а он у клиента неполон, и до кэша не
+ * доезжают, например, окно настроек, боевой журнал и интерфейс транспорта. Поэтому
+ * датасет — первый источник, а распаковка из архивов остаётся запасной: она нужна
+ * инсталяции, где датасет ещё ни разу не собирали.
+ *
+ * Соседнюю папку `luaxml` (с патчами) намеренно не берём: поверх оригинала там лежат
+ * собранные аддоны модулей — свои же экраны из студии, — а редактор штатных окон
+ * должен показывать чистый клиент. Читаем мы отсюда только на чтение: ничего в
+ * датасет не пишется, собранные аддоны трогать нечем.
+ */
+export function frameXmlRoot() {
+    const dataset = currentDataset();
+    const fromDataset = dataset ? join(dataset.path, "luaxml_source") : "";
+    if (fromDataset && existsSync(join(fromDataset, "Interface"))) return fromDataset;
+    return CACHE_ROOT;
+}
+
 /** Временная папка: подставной «клиент» с хардлинком на один архив и вывод экстрактора. */
 const TEMP_ROOT = join(STUDIO_ROOT, "cache", "framexml.tmp");
 
@@ -74,21 +100,29 @@ function archivePriority(archive) {
  * @returns {Promise<{ok: boolean, out: string}>}
  */
 async function extractFromArchive(archive, entries, outDir) {
-    const fake = join(TEMP_ROOT, "mpq");
-    rmSync(fake, { recursive: true, force: true });
-    mkdirSync(join(fake, "Data"), { recursive: true });
     mkdirSync(outDir, { recursive: true });
-    try {
-        linkSync(archive, join(fake, "Data", "x.MPQ"));
-    } catch {
-        // Другой том или нет прав на хардлинк — этот архив прочитать не сможем.
-        return { ok: false, out: "хардлинк не создаётся (архив на другом томе?)" };
+    // Хардлинк работает только внутри одного тома, а студия может лежать на
+    // другом диске, чем клиент. Тогда делаем времянку рядом с самим архивом:
+    // там том заведомо совпадает.
+    const places = [join(TEMP_ROOT, "mpq"), join(dirname(archive), ".studio-framexml")];
+    let lastError = "";
+    for (const fake of places) {
+        try {
+            rmSync(fake, { recursive: true, force: true });
+            mkdirSync(join(fake, "Data"), { recursive: true });
+            linkSync(archive, join(fake, "Data", "x.MPQ"));
+        } catch (error) {
+            lastError = `хардлинк не создаётся (${error.code ?? "ошибка"})`;
+            rmSync(fake, { recursive: true, force: true });
+            continue;
+        }
+        const list = join(fake, "list.txt");
+        writeFileSync(list, entries.map((entry) => `${entry.out}\t${entry.path}`).join("\n"), "utf8");
+        const result = await run(extractorPath(), [fake, outDir, list]);
+        rmSync(fake, { recursive: true, force: true });
+        return { ok: result.code === 0, out: result.out.trim() };
     }
-    const list = join(TEMP_ROOT, "list.txt");
-    writeFileSync(list, entries.map((entry) => `${entry.out}\t${entry.path}`).join("\n"), "utf8");
-    const result = await run(extractorPath(), [fake, outDir, list]);
-    rmSync(fake, { recursive: true, force: true });
-    return { ok: result.code === 0, out: result.out.trim() };
+    return { ok: false, out: lastError || "архив не читается" };
 }
 
 /** Встроенный список файлов архива (строки) или null, если архив не читается. */
@@ -514,7 +548,7 @@ function listExtractedFiles() {
             }
         }
     };
-    walk(join(FRAMEXML_ROOT, "Interface"), "Interface");
+    walk(join(frameXmlRoot(), "Interface"), "Interface");
     return files;
 }
 
@@ -586,8 +620,8 @@ export function buildCatalog() {
         fonts,
         events: [...events.values()].sort((a, b) => a.name.localeCompare(b.name)),
     };
-    mkdirSync(FRAMEXML_ROOT, { recursive: true });
-    writeFileSync(CATALOG_FILE, JSON.stringify(catalog), "utf8");
+    mkdirSync(CACHE_ROOT, { recursive: true });
+    writeFileSync(CATALOG_FILE, JSON.stringify({ ...catalog, source: frameXmlRoot() }), "utf8");
     cachedCatalog = catalog;
     for (const hook of catalogHooks) {
         try {
@@ -599,13 +633,35 @@ export function buildCatalog() {
     return catalog;
 }
 
+/**
+ * Сброс разобранного каталога и всего, что от него зависит.
+ *
+ * Нужен при смене датасета: исходники интерфейса теперь берутся из самого датасета,
+ * и у другого датасета это другой набор файлов.
+ */
+export function resetFrameXml() {
+    cachedCatalog = null;
+    for (const hook of catalogHooks) {
+        try {
+            hook(emptyCatalog());
+        } catch {
+            /* сброс чужого кэша не должен ронять смену датасета */
+        }
+    }
+}
+
 /** Каталог из памяти или catalog.json; пустой, если исходники ещё не распакованы. */
 export function frameXmlCatalog() {
     if (cachedCatalog) return cachedCatalog;
     if (existsSync(CATALOG_FILE)) {
         try {
             const parsed = JSON.parse(readFileSync(CATALOG_FILE, "utf8"));
-            if (Array.isArray(parsed.templates) && Array.isArray(parsed.frames) && Array.isArray(parsed.events)) {
+            // Каталог собран из конкретной папки: сменился датасет — сменился и набор
+            // файлов, поэтому старый каталог годится только для того же источника.
+            // Каталог без пометки остался от прежних версий студии, когда источник был
+            // один: его тоже пересобираем, иначе полный набор окон не появится.
+            const sameSource = parsed.source === frameXmlRoot();
+            if (sameSource && Array.isArray(parsed.templates) && Array.isArray(parsed.frames) && Array.isArray(parsed.events)) {
                 cachedCatalog = { ...emptyCatalog(), ...parsed };
                 return cachedCatalog;
             }
@@ -614,7 +670,7 @@ export function frameXmlCatalog() {
         }
     }
     // Каталога нет, а файлы есть (прошлая распаковка оборвалась) — соберём заново.
-    if (!state.running && existsSync(join(FRAMEXML_ROOT, "Interface"))) return buildCatalog();
+    if (!state.running && existsSync(join(frameXmlRoot(), "Interface"))) return buildCatalog();
     return emptyCatalog();
 }
 
@@ -643,8 +699,69 @@ export function searchTemplates(query = "", type = "", limit = 100) {
 }
 
 /** Штатные окна верхнего уровня: без parent или с parent="UIParent" (имена с "$parent" в каталог не попадают). */
+/**
+ * Какие аддоны Blizzard_* клиент грузит по требованию (а не при входе в мир).
+ *
+ * Это важно для правок штатных окон: код аддона применяет их на PLAYER_ENTERING_WORLD,
+ * а окна из подгружаемого аддона в этот момент ещё не существуют — правка тихо
+ * не применяется. Флаг берём из самого .toc: строка «## LoadOnDemand: 1».
+ */
+let addonFlagsCache = null;
+
+export function addonLoadOnDemand() {
+    if (addonFlagsCache) return addonFlagsCache;
+    const flags = new Map();
+    const root = join(frameXmlRoot(), "Interface", "AddOns");
+    try {
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            for (const file of readdirSync(join(root, entry.name))) {
+                if (!/\.toc$/i.test(file)) continue;
+                let text = "";
+                try {
+                    text = readFileSync(join(root, entry.name, file), "utf8");
+                } catch {
+                    continue;
+                }
+                const found = /^##\s*LoadOnDemand\s*:\s*(\d+)/im.exec(text);
+                // Сравниваем со строкой, а не через Boolean: «0» — тоже непустая строка.
+                if (found) flags.set(entry.name.toLowerCase(), found[1] !== "0");
+            }
+        }
+    } catch {
+        /* нет распакованных аддонов — считаем, что подгружаемых окон нет */
+    }
+    addonFlagsCache = flags;
+    return flags;
+}
+
+/** Аддон, которому принадлежит файл каталога (Interface\AddOns\<имя>\…), иначе пусто. */
+function addonOfFile(file) {
+    const found = /^interface[\\/]addons[\\/]([^\\/]+)/i.exec(String(file ?? ""));
+    return found ? found[1] : "";
+}
+
+/**
+ * Верхнеуровневые окна клиента — те, что висят прямо на экране.
+ * К каждому добавлены аддон-владелец и признак подгружаемости: по ним редактор
+ * решает, можно ли применять правку сразу или ждать загрузки аддона.
+ */
 export function standardFrames() {
-    return frameXmlCatalog().frames.filter((frame) => !frame.parent || frame.parent.toLowerCase() === "uiparent");
+    const flags = addonLoadOnDemand();
+    // Одно имя встречается в каталоге дважды, когда в архивах лежит файл старого патча
+    // рядом с актуальным (FocusFrame.xml из 2.x и FocusFrame внутри TargetFrame.xml).
+    // Записи уже отсортированы так, что загружаемый клиентом файл идёт первым.
+    const seen = new Set();
+    const list = [];
+    for (const frame of frameXmlCatalog().frames) {
+        if (frame.parent && frame.parent.toLowerCase() !== "uiparent") continue;
+        const key = frame.name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const addon = addonOfFile(frame.file);
+        list.push({ ...frame, addon, onDemand: addon ? flags.get(addon.toLowerCase()) === true : false });
+    }
+    return list;
 }
 
 /** Все имена событий с числом использований и файлами. */
@@ -684,7 +801,8 @@ export function frameXmlStatus() {
         built: catalog.built,
         tools: { extractor: existsSync(extractorPath()) },
         clientPath: state.clientPath || detectClientPath(),
-        target: FRAMEXML_ROOT,
+        target: frameXmlRoot(),
+        fromDataset: frameXmlRoot() !== CACHE_ROOT,
     };
 }
 
@@ -703,7 +821,7 @@ export async function extractFrameXml(clientPath) {
     state.total = 0;
     state.clientPath = client;
 
-    mkdirSync(FRAMEXML_ROOT, { recursive: true });
+    mkdirSync(CACHE_ROOT, { recursive: true });
     rmSync(TEMP_ROOT, { recursive: true, force: true });
     mkdirSync(TEMP_ROOT, { recursive: true });
 
@@ -713,7 +831,7 @@ export async function extractFrameXml(clientPath) {
             const all = await enumerateFrameXmlFiles(client);
             const wanted = all.filter((entry) => safePath(entry.path));
             const pending = wanted
-                .map((entry) => ({ ...entry, out: entry.path.replace(/\\/g, "__"), target: join(FRAMEXML_ROOT, ...entry.path.split("\\")) }))
+                .map((entry) => ({ ...entry, out: entry.path.replace(/\\/g, "__"), target: join(CACHE_ROOT, ...entry.path.split("\\")) }))
                 .filter((entry) => !hasContent(entry.target));
             state.total = pending.length;
             log(`Файлов FrameXML и Blizzard_*-аддонов в архивах: ${all.length}, к распаковке: ${pending.length} (уже есть: ${wanted.length - pending.length}).`);
@@ -746,7 +864,7 @@ export async function extractFrameXml(clientPath) {
                     state.done += entries.length;
                 }
                 if (placed === 0 && deleted < pending.length) throw new Error("Не удалось распаковать ни одного файла из архивов клиента.");
-                log(`Разложено: ${placed} файлов в ${FRAMEXML_ROOT}${deleted ? `; пустых (удалены патчами, в кэш не идут): ${deleted}` : ""}.`);
+                log(`Разложено: ${placed} файлов в ${CACHE_ROOT}${deleted ? `; пустых (удалены патчами, в кэш не идут): ${deleted}` : ""}.`);
             }
 
             log("Строим каталог шаблонов, окон и событий…");

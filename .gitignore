@@ -19,6 +19,11 @@ assets-extracted/
 *.blp
 *.BLP
 
+# Derived from the sources by tools/i18n-extract.mjs — never edit or commit these.
+# en.json (the actual translations) IS tracked; these two are just its scratch pad.
+shared/i18n/keys.json
+shared/i18n/missing.json
+
 # ─── Runtime output ───────────────────────────────────────────────────────────
 log.txt
 *.log

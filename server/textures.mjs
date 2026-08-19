@@ -116,24 +116,43 @@ export function listClientArchives(clientPath) {
  * @returns {string[]|null} строки списка или null, если архив прочитать не удалось
  */
 export function readArchiveListfile(archive) {
-    const dataDir = join(LIST_ROOT, "Data");
-    const outDir = join(LIST_ROOT, "out");
-    rmSync(LIST_ROOT, { recursive: true, force: true });
-    mkdirSync(dataDir, { recursive: true });
-    mkdirSync(outDir, { recursive: true });
+    // Хардлинк живёт только внутри одного тома. Студия может лежать на другом
+    // диске, чем клиент, поэтому пробуем сначала рядом со студией, а потом —
+    // рядом с самим архивом: там том заведомо тот же.
+    const roots = [LIST_ROOT, join(dirname(archive), ".studio-listfiles")];
+    for (const root of roots) {
+        const lines = listfileVia(root, archive);
+        if (lines) return lines;
+    }
+    return null;
+}
+
+/** Одна попытка прочитать список: своя временная папка, хардлинк, распаковка. */
+function listfileVia(root, archive) {
+    const dataDir = join(root, "Data");
+    const outDir = join(root, "out");
     try {
+        rmSync(root, { recursive: true, force: true });
+        mkdirSync(dataDir, { recursive: true });
+        mkdirSync(outDir, { recursive: true });
         linkSync(archive, join(dataDir, "x.MPQ"));
     } catch {
-        // Другой том или нет прав на хардлинк — этот архив пропускаем.
+        // Другой том или папка только на чтение — попробуем следующее место.
+        rmSync(root, { recursive: true, force: true });
         return null;
     }
-    const list = join(LIST_ROOT, "list.txt");
+    const list = join(root, "list.txt");
     writeFileSync(list, "listfile.txt\t(listfile)\n", "utf8");
-    const result = spawnSync(extractorPath(), [LIST_ROOT, outDir, list], { windowsHide: true, encoding: "utf8" });
+    const result = spawnSync(extractorPath(), [root, outDir, list], { windowsHide: true, encoding: "utf8" });
     const file = join(outDir, "listfile.txt");
-    if (result.status !== 0 || !existsSync(file)) return null;
+    if (result.status !== 0 || !existsSync(file)) {
+        rmSync(root, { recursive: true, force: true });
+        return null;
+    }
     // Список — однобайтовый текст с CRLF; путей вне latin1 в клиенте не бывает.
-    return readFileSync(file, "latin1").split(/\r?\n/);
+    const lines = readFileSync(file, "latin1").split(/\r?\n/);
+    rmSync(root, { recursive: true, force: true });
+    return lines;
 }
 
 /** Текстура интерфейса или шрифт? Путь уже с обратными слэшами. */

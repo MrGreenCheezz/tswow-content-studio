@@ -2,7 +2,7 @@
 
 import { constantName, quote } from "../../shared/model.mjs";
 import { CRITERIA_TYPES } from "../../shared/recipes/achievement.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 
 const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
 
@@ -76,7 +76,8 @@ export function emitAchievement(ir, _catalog, _moduleName, warnings = []) {
     const ctx = { imports: new Set() };
     const variable = constantName("ACHIEVEMENT", ir.id);
     writer.banner(ir.name?.ru || ir.id, ir.comment);
-    writer.line(`export const ${variable} = std.Achievements.create(MODULE, ${quote(ir.id)});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, "std.Achievements", ["MODULE", quote(ir.id)])};`);
     writer.blank();
     if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
     if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);

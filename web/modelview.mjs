@@ -8,6 +8,18 @@ import { api } from "./api.mjs";
 import { h, mount, plain } from "./ui.mjs";
 import { t } from "/shared/i18n.mjs";
 
+/** Ярд игры в метрах: мир WoW меряется ярдами, а человеку понятнее метры. */
+const YARD = 0.9144;
+
+/** Габарит модели с учётом её масштаба — ширина, высота, глубина в метрах. */
+function sizeInMeters(info) {
+    const min = info.mesh?.bounds?.min ?? [0, 0, 0];
+    const max = info.mesh?.bounds?.max ?? [0, 0, 0];
+    const scale = Number(info.scale) > 0 ? Number(info.scale) : 1;
+    const side = (index) => ((max[index] - min[index]) * scale * YARD).toFixed(1);
+    return { 1: side(0), 2: side(1), 3: side(2) };
+}
+
 /** Ссылка на распакованную текстуру клиента. */
 export function textureUrl(path) {
     return `/model-texture/${path.replace(/\\/g, "/").replace(/\.blp$/i, ".png").split("/").map(encodeURIComponent).join("/")}`;
@@ -70,6 +82,9 @@ export function modelPreview(kind, displayId, { entry = 0, host = h("div", { cla
                         { class: "grow small muted" },
                         plain("div", {}, info.model),
                         h("div", { class: "hint" }, t("{1} вершин, {2} частей — поза привязки, без анимации.", { 1: info.mesh.positions.length / 3, 2: info.mesh.parts.length })),
+                        // Размер в игре: габарит модели, умноженный на её масштаб.
+                        // Мир WoW меряется ярдами — переводим в метры, так понятнее.
+                        h("div", { class: "hint" }, t("Размер в игре: {1} × {2} × {3} м", sizeInMeters(info))),
                         // Большие постройки показываем не целиком: комнат бывают сотни.
                         info.mesh.groupCount > info.mesh.groups
                             ? h("div", { class: "hint" }, t("Постройка из {1} частей — показаны первые {2}.", { 1: info.mesh.groupCount, 2: info.mesh.groups }))

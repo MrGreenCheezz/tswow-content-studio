@@ -1,7 +1,7 @@
 // Печать кода игровых объектов.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
 
 export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
@@ -13,7 +13,8 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
     writer.banner(ir.name?.ru || ir.id, ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
-    writer.line(`export const ${variable} = std.GameObjectTemplates.${registry}.create(${createArgs.join(", ")});`);
+    modifyBanner(ir, writer);
+    writer.line(`export const ${variable} = ${entryExpression(ir, `std.GameObjectTemplates.${registry}`, createArgs)};`);
     writer.blank();
 
     if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
@@ -25,7 +26,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line("// Модель объекта берётся у существующего объекта игры.");
         writer.line(`${variable}.Display.set(${ir.display});`);
     } else if (!ir.parent) {
-        warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — объект будет невидим в мире.`);
+        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — объект будет невидим в мире.`);
     }
     if (ir.size && ir.size !== 1) writer.line(`${variable}.Size.set(${ir.size});`);
 

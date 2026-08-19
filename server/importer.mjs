@@ -395,7 +395,7 @@ export async function importQuest(id) {
     };
 }
 
-export async function importEntity(kind, id) {
+export async function importEntity(kind, id, recipe = "") {
     switch (kind) {
         case "spell":
             return importSpell(Number(id));
@@ -407,7 +407,11 @@ export async function importEntity(kind, id) {
             return await importGameObject(Number(id));
         case "quest":
             return await importQuest(Number(id));
-        default:
-            throw new Error(`Взять за основу можно заклинание, предмет, существо, объект или задание (${kind} — пока нет).`);
+        default: {
+            // Профессии, достижения, события и ветки талантов живут в отдельном
+            // файле: у них своя выборка и свои источники (DBC + мировая база).
+            const { importExtraEntity } = await import("./importers-extra.mjs");
+            return await importExtraEntity(kind, Number(id), recipe);
+        }
     }
 }

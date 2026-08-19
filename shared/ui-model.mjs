@@ -291,7 +291,7 @@ export const SNIPPETS = [
         build: (id) => ({ ...newWidget("Frame", id), width: 320, height: 26, backdrop: "none", children: [0, 1, 2].map((index) => ({ ...newWidget("Button", `${id}-btn-${index + 1}`), width: 100, height: 22, text: { ru: ["Принять", "Отмена", "Справка"][index], en: "" }, anchor: { point: "LEFT", relativeTo: "parent", relativePoint: "LEFT", x: index * 108, y: 0 } })) }),
     },
     {
-        id: "labeled-bar", label: "Полоса с подписью",
+        id: "labeled-bar", label: "Полоса здоровья игрока",
         build: (id) => ({ ...newWidget("Frame", id), width: 220, height: 34, backdrop: "none", children: [
             { ...newWidget("Text", `${id}-label`), width: 220, height: 12, text: { ru: "Здоровье", en: "" }, font: "GameFontNormalSmall", justifyH: "LEFT", anchor: { point: "TOPLEFT", relativeTo: "parent", relativePoint: "TOPLEFT", x: 0, y: 0 } },
             { ...newWidget("StatusBar", `${id}-bar`), width: 220, height: 16, bind: "playerHealth", showText: true, anchor: { point: "BOTTOMLEFT", relativeTo: "parent", relativePoint: "BOTTOMLEFT", x: 0, y: 0 } },
@@ -352,6 +352,59 @@ export const BLIZZARD_FRAMES = [
     { name: "CharacterFrame", label: "Окно персонажа", group: "Окна по требованию", onDemand: true, size: [384, 512], point: "TOPLEFT", x: 30, y: -104 },
     { name: "SpellBookFrame", label: "Книга заклинаний", group: "Окна по требованию", onDemand: true, size: [384, 512], point: "TOPLEFT", x: 30, y: -104 },
 ];
+
+/** Экран и мир: сдвинуть или спрятать их — значит убить весь интерфейс, поэтому в выбор они не попадают. */
+export const BLIZZARD_FRAME_BLOCK = new Set(["UIParent", "WorldFrame"]);
+
+/**
+ * Запись добавленного окна клиента — к тому же виду, что у зашитых BLIZZARD_FRAMES.
+ *
+ * Зашитый список покрывает три десятка привычных окон, а в клиенте их 271: торговец,
+ * банк, почта, журнал заданий и прочее человек добавляет сам. Хранится такая запись
+ * в самом черновике (params.frames), чтобы выбор пережил перезапуск студии, а вид для
+ * редактора собирается здесь — вместе со ссылкой на исходную запись (raw), потому что
+ * поля формы пишутся именно в неё: нормализованная копия пересобирается на каждой
+ * перерисовке и правки в ней бы терялись.
+ *
+ * @param {object} raw запись из params.frames
+ * @returns {object|null} запись в формате BLIZZARD_FRAMES или null, если имя пустое
+ */
+export function normalizeBlizzardFrame(raw) {
+    const name = String(raw?.name ?? "").trim();
+    if (!name || BLIZZARD_FRAME_BLOCK.has(name)) return null;
+    const size = Array.isArray(raw.size) && raw.size.length === 2 ? raw.size.map((value) => Number(value) || 0) : [200, 100];
+    return {
+        name,
+        label: String(raw.label || name),
+        group: "Добавленные окна",
+        size,
+        point: raw.point || "TOPLEFT",
+        x: Number(raw.x) || 0,
+        y: Number(raw.y) || 0,
+        bars: Array.isArray(raw.bars) ? raw.bars : [],
+        // Добавленные окна показываем на схеме только выбранными: почти все они
+        // открываются по действию игрока и в обычной игре экран не занимают.
+        onDemand: raw.onDemand !== false,
+        addon: String(raw.addon || ""),
+        unknownSize: Boolean(raw.unknownSize),
+        custom: true,
+        raw,
+    };
+}
+
+/** Зашитые окна плюс добавленные человеком — единый список для редактора. */
+export function blizzardFramesOf(params) {
+    const added = Array.isArray(params?.frames) ? params.frames : [];
+    const known = new Set(BLIZZARD_FRAMES.map((frame) => frame.name.toLowerCase()));
+    const extra = [];
+    for (const raw of added) {
+        const frame = normalizeBlizzardFrame(raw);
+        if (!frame || known.has(frame.name.toLowerCase())) continue;
+        known.add(frame.name.toLowerCase());
+        extra.push(frame);
+    }
+    return [...BLIZZARD_FRAMES, ...extra];
+}
 
 /**
  * Свои элементы поверх штатного окна (tweak.additions): то, чего в клиенте нет —
@@ -627,6 +680,37 @@ export function flattenWidgets(root) {
     const list = [];
     walkWidgets(root, (widget, parent, depth) => list.push({ widget, parent, depth }));
     return list;
+}
+
+/**
+ * Даёт всей ветке свежие id и переносит на них внутренние якоря.
+ *
+ * Нужно при копировании и вставке: без переноса копия цепляется за оригинал —
+ * вставленная «строка списка» подпирается иконкой той строки, с которой её скопировали,
+ * и восемь нажатий Ctrl+D дают восемь строк со съехавшими подписями. Занятые id
+ * передаются снаружи, потому что копии в дереве ещё нет, а два её узла с одинаковой
+ * основой иначе получили бы один и тот же id.
+ *
+ * @param {object} branch корень копируемой ветки (меняется на месте)
+ * @param {Set<string>} taken id, уже занятые на экране
+ */
+export function renameBranchIds(branch, taken = new Set()) {
+    const moved = new Map();
+    for (const entry of flattenWidgets(branch)) {
+        const base = entry.widget.id.replace(/(-\d+)+$/, "");
+        let counter = 1;
+        while (taken.has(`${base}-${counter}`)) counter++;
+        const fresh = `${base}-${counter}`;
+        taken.add(fresh);
+        moved.set(entry.widget.id, fresh);
+        entry.widget.id = fresh;
+    }
+    // Второй проход: якоря хранят прежние id, а опоры за пределами ветки не трогаем.
+    for (const entry of flattenWidgets(branch)) {
+        const target = moved.get(entry.widget.anchor?.relativeTo);
+        if (target) entry.widget.anchor.relativeTo = target;
+    }
+    return moved;
 }
 
 /** Найти виджет и его родителя по id. */

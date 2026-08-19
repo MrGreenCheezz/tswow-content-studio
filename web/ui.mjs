@@ -61,6 +61,58 @@ export function mount(element, ...children) {
     return element;
 }
 
+/**
+ * Перерисовать содержимое узла, сохранив прокрутку и фокус внутри него.
+ *
+ * mount() выбрасывает старые узлы, и вместе с ними исчезает прокрутка тех, что лежали
+ * внутри: щёлкнул по строке списка — список перерисовался и уехал в начало, подвинул
+ * виджет на холсте — холст отмотался в угол. Прокручиваемые узлы находим заново по
+ * data-scroll-key, поле ввода — по data-focus-key; без этих ключей remount ведёт себя
+ * ровно как mount, поэтому его можно ставить и там, где помечать пока нечего.
+ *
+ * Прокрутку внешних панелей здесь не трогаем: они переживают перерисовку, а если новое
+ * содержимое короче старого, браузер подрежет их сам — и это правильно, возвращать
+ * прокрутку туда, где больше нет содержимого, некуда.
+ */
+export function remount(element, ...children) {
+    const scrolled = new Map();
+    for (const node of element.querySelectorAll("[data-scroll-key]")) scrolled.set(node.dataset.scrollKey, [node.scrollTop, node.scrollLeft]);
+
+    const active = document.activeElement;
+    const focusKey = active && element.contains(active) ? active.dataset?.focusKey : "";
+    // selectionStart есть не у всякого поля: у флажков и списков обращение к нему бросает.
+    let caret = null;
+    if (focusKey) {
+        try {
+            caret = typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+        } catch {
+            caret = null;
+        }
+    }
+
+    mount(element, ...children);
+
+    for (const node of element.querySelectorAll("[data-scroll-key]")) {
+        const saved = scrolled.get(node.dataset.scrollKey);
+        if (saved) [node.scrollTop, node.scrollLeft] = saved;
+    }
+    if (focusKey) {
+        for (const node of element.querySelectorAll("[data-focus-key]")) {
+            if (node.dataset.focusKey !== focusKey) continue;
+            node.focus({ preventScroll: true });
+            if (caret && typeof node.setSelectionRange === "function") {
+                try {
+                    node.setSelectionRange(caret[0], caret[1]);
+                } catch {
+                    /* поле без каретки — достаточно самого фокуса */
+                }
+            }
+            break;
+        }
+    }
+    return element;
+}
+
 /** Всплывающее уведомление. */
 export function toast(message, kind = "") {
     const root = document.getElementById("toasts");
