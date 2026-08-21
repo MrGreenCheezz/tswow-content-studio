@@ -186,6 +186,22 @@ export const SPELL_COMMON_FIELDS = [
             "анимация и звук. Рецепт подставляет подходящую основу, менять её не обязательно.",
     },
     {
+        name: "visual",
+        label: "Внешний вид и звук",
+        type: "spellVisual",
+        hint:
+            "Как заклинание выглядит и звучит в игре. Берётся у существующего заклинания: «как у Огненного шара». " +
+            "Пусто — вид достанется от заклинания-основы.",
+    },
+    {
+        name: "sounds",
+        label: "Звуки",
+        type: "spellSounds",
+        hint:
+            "Необязательно. Клиент держит звук не у заклинания, а у наборов его визуала, поэтому звуков три и они разные. " +
+            "Студия копирует визуал целиком и правит копию — звук штатных заклинаний игры не пострадает.",
+    },
+    {
         name: "learn",
         label: "Кто и как получает заклинание",
         type: "learnBlock",
@@ -1423,6 +1439,16 @@ export function buildSpellIR(entity) {
     ir.recipeLabel = recipe.label;
     ir.recipeValues = values;
     if (!ir.parent && recipe.defaults?.parent) ir.parent = recipe.defaults.parent;
+    // Внешний вид: номер SpellVisual, взятый у заклинания-образца. Ноль означает
+    // «не задан» — тогда вид достаётся от заклинания-основы, как и раньше.
+    ir.visual = numberOr(entity.visual, 0);
+    // Звуки: номера строк SoundEntries по трём слотам набора визуала.
+    const sounds = entity.sounds && typeof entity.sounds === "object" ? entity.sounds : {};
+    ir.sounds = {
+        cast: numberOr(sounds.cast, 0),
+        impact: numberOr(sounds.impact, 0),
+        missile: numberOr(sounds.missile, 0),
+    };
 
     // Обучение: автоизучение по уровню, вкладка книги, тренер.
     const learn = entity.learn ?? {};

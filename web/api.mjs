@@ -93,7 +93,8 @@ export const api = {
     jobs: () => request("GET", "/api/jobs"),
     cancelJob: (key) => request("POST", "/api/jobs/cancel", { key }),
     // Кривые баланса: эталон характеристик из DBC и норма существа по уровню.
-    curveItem: (level, quality) => request("GET", `/api/curves/item?level=${Number(level) || 0}&quality=${encodeURIComponent(quality ?? "")}`),
+    curveItem: (level, quality, slot = "") =>
+        request("GET", `/api/curves/item?level=${Number(level) || 0}&quality=${encodeURIComponent(quality ?? "")}&slot=${encodeURIComponent(slot)}`),
     curveCreature: (level) => request("GET", `/api/curves/creature?level=${Number(level) || 0}`),
     // Визуал заклинания выбирается «как у такого-то» — образцом служит существующее заклинание.
     searchSpellVisuals: (query, limit = 40, offset = 0) =>

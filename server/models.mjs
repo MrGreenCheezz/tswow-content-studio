@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { installPaths, STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { hasContent, safePath } from "./textures.mjs";
-import { modelMeshAny } from "./m2.mjs";
+import { modelMeshAny, sweepTempRoot } from "./m2.mjs";
 import { wmoMesh } from "./wmo.mjs";
 import { characterTextures, raceByFolder } from "./charsections.mjs";
 import { runProcess } from "./proc.mjs";
@@ -47,14 +47,19 @@ function tools() {
  */
 let tempCounter = 0;
 function newTemp() {
-    // Первая распаковка за запуск убирает мусор от прошлого: своих папок у нас
-    // ещё нет, а от оборванного запуска они могли остаться.
-    if (tempCounter === 0) rmSync(TEMP_ROOT, { recursive: true, force: true });
+    // Общую папку не чистим никогда: прежняя уборка «мусора от прошлого запуска»
+    // сносила её целиком вместе с папками чужих процессов, которые распаковывали
+    // прямо в этот момент. Осиротевшее подбирает sweepTemp() при старте студии.
     tempCounter += 1;
     const dir = join(TEMP_ROOT, `${process.pid}-${tempCounter}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     return dir;
+}
+
+/** Уборка временной папки распаковки текстур — при старте студии. */
+export function sweepTemp() {
+    return sweepTempRoot(TEMP_ROOT);
 }
 
 /** Имя файла без папок: этого хватает, чтобы узнать текстуру в полосе состояния. */

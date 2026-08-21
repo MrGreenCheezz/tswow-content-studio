@@ -223,6 +223,150 @@ export function pickIcon(current) {
     });
 }
 
+/** Расширение звукового файла: клиент держит и wav, и mp3, браузер играет оба. */
+function soundExtension(file) {
+    const match = /\.(wav|mp3)$/i.exec(String(file ?? ""));
+    return match ? match[1].toLowerCase() : "";
+}
+
+/**
+ * Выбор звука из клиента. Возвращает номер строки SoundEntries.
+ *
+ * Звук обязательно даём послушать: по имени «G_FreezingTrapExplode» угадать,
+ * что это, нельзя, а ошибиться легко — в игре она обнаружится через сборку
+ * данных и перезапуск клиента.
+ */
+export function pickSound(current) {
+    return modal({
+        title: "Выбор звука",
+        width: "760px",
+        body: (close) => {
+            const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
+            const search = h("input", { type: "text", placeholder: "Название звука, например: fire cast или blizzard" });
+            const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+
+            const row = (entry) => {
+                const files = (entry.files ?? []).filter((file) => soundExtension(file.file));
+                return h(
+                    "div",
+                    { class: `result-row ${entry.id === Number(current) ? "active" : ""}`, onClick: () => close(entry) },
+                    h(
+                        "div",
+                        { class: "grow" },
+                        // Имя и путь — из DBC, переводу не подлежат.
+                        plain("div", {}, entry.name),
+                        entry.dir ? plain("div", { class: "small muted" }, entry.dir) : null,
+                    ),
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
+                        ...files.slice(0, 6).map((file, index) =>
+                            h(
+                                "button",
+                                {
+                                    class: "btn small ghost",
+                                    title: file.file,
+                                    onClick: (event) => {
+                                        // Щелчок по «послушать» не должен выбирать строку.
+                                        event.stopPropagation();
+                                        new Audio(`/sound/${entry.id}-${file.index}.${soundExtension(file.file)}`).play().catch(() => {});
+                                    },
+                                },
+                                files.length > 1 ? `▶ ${index + 1}` : "▶",
+                            ),
+                        ),
+                    ),
+                    h("div", { class: "id" }, `#${entry.id}`),
+                );
+            };
+
+            const load = async (query) => {
+                try {
+                    const result = await api.searchSounds(query, 60);
+                    mount(list, ...(result.items.length === 0 ? [h("div", { class: "muted" }, "Ничего не найдено")] : result.items.map(row)));
+                    mount(counter, t("Показано {1} из {2}", { 1: result.items.length, 2: result.total }));
+                } catch (error) {
+                    mount(list, h("div", { class: "banner bad" }, error.message));
+                }
+            };
+
+            search.addEventListener("input", debounce(() => load(search.value), 250));
+            load("");
+            setTimeout(() => search.focus(), 30);
+
+            return h(
+                "div",
+                {},
+                h("div", { class: "field" }, search),
+                counter,
+                list,
+                h("div", { class: "hint" }, "У одного звука бывает несколько вариантов — игра выбирает случайный. Кнопки ▶ проигрывают каждый."),
+            );
+        },
+    });
+}
+
+/**
+ * Выбор внешнего вида заклинания.
+ *
+ * В SpellVisual.dbc нет ни одной строковой колонки — там одни номера, и выбирать
+ * «визуал №67» вслепую бессмысленно. Поэтому образцом служит существующее
+ * заклинание: человек ищет «огненный шар» и получает его внешний вид.
+ *
+ * @returns {Promise<{spell: number, visual: number, name: string}|undefined>}
+ */
+export function pickSpellVisual(current) {
+    return modal({
+        title: "Выбор внешнего вида",
+        body: (close) => {
+            const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
+            const search = h("input", { type: "text", placeholder: "Заклинание, чей вид взять: например, Огненный шар" });
+            const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+
+            const row = (sample) =>
+                h(
+                    "div",
+                    { class: `result-row ${sample.visual === Number(current) ? "active" : ""}` , onClick: () => close(sample) },
+                    h("div", {
+                        class: "icon-tile",
+                        style: iconUrl(sample.icon) ? { backgroundImage: `url(${iconUrl(sample.icon)})` } : undefined,
+                    }),
+                    h(
+                        "div",
+                        { class: "grow" },
+                        // Название заклинания — текст из DBC, переводу не подлежит.
+                        plain("div", {}, sample.name),
+                        sample.rank ? plain("div", { class: "small muted" }, sample.rank) : null,
+                    ),
+                    h("div", { class: "id" }, t("вид №{1}", { 1: sample.visual })),
+                );
+
+            const load = async (query) => {
+                try {
+                    const result = await api.searchSpellVisuals(query, 60);
+                    mount(list, ...(result.items.length === 0 ? [h("div", { class: "muted" }, "Ничего не найдено")] : result.items.map(row)));
+                    mount(counter, t("Показано {1} из {2}", { 1: result.items.length, 2: result.total }));
+                } catch (error) {
+                    mount(list, h("div", { class: "banner bad" }, error.message));
+                }
+            };
+
+            search.addEventListener("input", debounce(() => load(search.value), 250));
+            load("");
+            setTimeout(() => search.focus(), 30);
+
+            return h(
+                "div",
+                {},
+                h("div", { class: "field" }, search),
+                counter,
+                list,
+                h("div", { class: "hint" }, "Внешний вид — это анимация, частицы и звук заклинания разом. Одинаковые виды сведены в одну строку, поэтому список короче списка заклинаний."),
+            );
+        },
+    });
+}
+
 /** Выбор существующего заклинания игры. Возвращает объект спелла. */
 export function pickSpell(current, { title = "Выбор заклинания" } = {}) {
     return modal({

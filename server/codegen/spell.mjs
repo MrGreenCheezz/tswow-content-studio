@@ -280,6 +280,29 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
     if (ir.schoolMask?.length) {
         settings.push(`${variable}.SchoolMask.set([${ir.schoolMask.map((school) => quote(school)).join(", ")}]);`);
     }
+    // Внешний вид и звук: Spell.Visual в tswow ссылается на Spell.dbc → SpellVisualID.
+    // Не задан — заклинание наследует вид основы, как было до появления поля.
+    if (Number(ir.visual) > 0) settings.push(`${variable}.Visual.set(${Number(ir.visual)});`);
+    // Звуки идут строго ПОСЛЕ Visual.set: modRefCopy копирует то, на что ссылка
+    // смотрит в этот момент, и при обратном порядке звук достался бы копии визуала
+    // родителя, которую следующая строка тут же и выбросила бы.
+    //
+    // Именно modRefCopy, а не modRef: без копии правилась бы общая строка Blizzard,
+    // и звук произнесения сменился бы у всех огненных заклинаний игры разом.
+    const soundSlots = [
+        ["cast", "CastKit", "при произнесении"],
+        ["impact", "ImpactKit", "при попадании"],
+    ];
+    for (const [key, kit, what] of soundSlots) {
+        const sound = Number(ir.sounds?.[key]) || 0;
+        if (!sound) continue;
+        settings.push(`// Звук ${what}: копия визуала и его набора, чтобы не трогать общие записи игры`);
+        settings.push(`${variable}.Visual.modRefCopy((visual) => visual.${kit}.modRefCopy((kit) => kit.Sound.set(${sound})));`);
+    }
+    if (Number(ir.sounds?.missile) > 0) {
+        settings.push("// Звук летящего снаряда живёт не в наборе, а прямо у визуала");
+        settings.push(`${variable}.Visual.modRefCopy((visual) => visual.Missile.mod((missile) => missile.Sound.set(${Number(ir.sounds.missile)})));`);
+    }
     if (ir.dispelType) settings.push(`${variable}.DispelType.${ir.dispelType}.set();`);
     if (ir.castTimeMs !== undefined) settings.push(`${variable}.CastTime.setSimple(${ir.castTimeMs});`);
     if (ir.cooldownMs) settings.push(`${variable}.Cooldown.Time.set(${ir.cooldownMs});`);

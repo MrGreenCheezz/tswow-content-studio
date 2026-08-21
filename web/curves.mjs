@@ -12,7 +12,23 @@
 
 import { api } from "./api.mjs";
 import { h, mount, plain } from "./ui.mjs";
+import { WEAPON_TYPES } from "/shared/recipes/item.mjs";
 import { t } from "/shared/i18n.mjs";
+
+/**
+ * Слот вещи для эталона. Игра отводит очки характеристик по слотам, и разброс
+ * велик: у эпика 80 уровня нагруднику положено 57, а кольцу — 32. Сравнивать
+ * кольцо с нагрудником значило бы обвинять его в слабости незаслуженно.
+ */
+function slotOf(values) {
+    if (values.armorSlot) return values.armorSlot;
+    if (values.accessorySlot) return values.accessorySlot;
+    if (values.weaponType) {
+        // У оружия слот игры записан в самом справочнике видов оружия.
+        return WEAPON_TYPES.find((type) => type.value === values.weaponType)?.inventory ?? "WEAPON";
+    }
+    return "";
+}
 
 /** Не дёргаем сервер на каждый символ. */
 function debounce(callback, delay = 400) {
@@ -35,8 +51,12 @@ function percent(part, whole) {
  */
 function budgetBar(sum, budget) {
     const share = percent(sum, budget);
-    const over = share > 130;
-    const width = Math.min(share, 160) / 1.6; // 160% упирается в правый край
+    // Порог намеренно высокий. Очки RandPropPoints — не сумма характеристик: у
+    // настоящих вещей игры отношение одного к другому гуляет примерно от 0.6 до
+    // 1.75 (замерено по item_template). Ругаться на 130% значило бы ругаться на
+    // половину вещей самой игры, а такое предупреждение перестают читать.
+    const over = share > 200;
+    const width = Math.min(share, 200) / 2; // 200% упирается в правый край
     return h(
         "div",
         {},
@@ -55,10 +75,10 @@ function budgetBar(sum, budget) {
         h(
             "div",
             { class: "small muted" },
-            t("Сумма характеристик {1} при игровом эталоне {2} — это {3}%", { 1: sum, 2: budget, 3: share }),
+            t("Сумма характеристик {1}, игровой ориентир для этого уровня и слота — около {2}", { 1: sum, 2: budget }),
         ),
         over
-            ? h("div", { class: "banner warn small", style: { marginTop: "6px" } }, "Заметно выше игрового эталона для этого уровня и качества. Так тоже можно, но игроки почувствуют разницу с обычными вещами.")
+            ? h("div", { class: "banner warn small", style: { marginTop: "6px" } }, "Заметно щедрее игровых вещей того же уровня. Так тоже можно, но игроки почувствуют разницу.")
             : null,
     );
 }
@@ -81,7 +101,7 @@ export function itemBudgetBlock(values) {
             return;
         }
         try {
-            const result = await api.curveItem(level, quality);
+            const result = await api.curveItem(level, quality, slotOf(values));
             if (!result?.available) {
                 mount(host);
                 return;
@@ -113,32 +133,54 @@ export function itemBudgetBlock(values) {
  */
 export function creatureNormBlock(values) {
     const host = h("div", {});
-    let lastLevel = -1;
+    // Запрос повторяем, только если изменилось то, от чего зависит ответ: уровень
+    // и ранг. Иначе каждый набранный символ в соседнем поле дёргал бы сервер.
+    let lastKey = "";
 
     const refresh = async () => {
         const level = Number(values.levelMax) || Number(values.levelMin) || 0;
-        if (!level || level === lastLevel) return;
-        lastLevel = level;
+        const key = `${level}/${values.rank ?? ""}`;
+        if (!level || key === lastKey) return;
+        lastKey = key;
         try {
             const result = await api.curveCreature(level);
             if (!result?.available) {
                 mount(host, h("div", { class: "small muted" }, plain("span", {}, result?.reason ?? "")));
                 return;
             }
+            // Полный размах по уровню бесполезен: на сороковом он идёт от 184 до
+            // 152400 (там и белки, и рейдовый босс). Показываем «обычный» коридор,
+            // который сервер считает по середине выборки, а размах не показываем вовсе.
+            const band = result.usual ?? { health: result.health, damage: result.damage };
+            const rank = result.byRank?.[values.rank];
+            const ranked = rank?.usual ?? rank;
             mount(
                 host,
                 h(
                     "div",
                     { class: "banner small", style: { marginTop: "4px" } },
-                    t("У игровых существ {1} уровня обычно {2}–{3} здоровья (в середине {4}) и {5}–{6} урона. Выборка: {7}.", {
+                    t("У игровых существ {1} уровня обычно {2}–{3} здоровья и {4}–{5} урона. Выборка: {6}.", {
                         1: level,
-                        2: result.health.min,
-                        3: result.health.max,
-                        4: result.health.median,
-                        5: result.damage.min,
-                        6: result.damage.max,
-                        7: result.sample,
+                        2: band.health.low ?? band.health.min,
+                        3: band.health.high ?? band.health.max,
+                        4: band.damage.low ?? band.damage.min,
+                        5: band.damage.high ?? band.damage.max,
+                        6: result.sample,
                     }),
+                    // Ранг меняет норму в разы: у элитного сорокового здоровья втрое
+                    // больше, чем у обычного. Показываем строку под выбранный ранг.
+                    ranked
+                        ? h(
+                              "div",
+                              { style: { marginTop: "4px" } },
+                              t("Для выбранного ранга: {1}–{2} здоровья, {3}–{4} урона.", {
+                                  1: ranked.health.low ?? ranked.health.min,
+                                  2: ranked.health.high ?? ranked.health.max,
+                                  3: ranked.damage.low ?? ranked.damage.min,
+                                  4: ranked.damage.high ?? ranked.damage.max,
+                              }),
+                          )
+                        : null,
                 ),
             );
         } catch {

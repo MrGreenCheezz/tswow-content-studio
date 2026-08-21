@@ -18,6 +18,8 @@ import { addModuleTexture, moduleTexturePreview, moduleTexturesInfo, removeModul
 import { classTalentTabs } from "./talenttabs.mjs";
 import { displayOfEntry, modelInfo, modelMeshInfo, textureFile } from "./models.mjs";
 import { resetMeshCache } from "./meshcache.mjs";
+import { sweepTemp as sweepMeshTemp } from "./m2.mjs";
+import { sweepTemp as sweepModelTemp } from "./models.mjs";
 import { firstRunOnStart, firstRunStatus, startFirstRun } from "./firstrun.mjs";
 import { fractionFromWorld, pointFromFraction, resetWorldMap, zoneAtWorld, zoneById, zoneList, zoneTile } from "./worldmap.mjs";
 import { resetTerrain } from "./terrain.mjs";
@@ -88,6 +90,10 @@ function nextSteps(moduleName) {
 }
 import { resetSql, searchWorld, sqlStatus } from "./sql.mjs";
 import { resetSpellInfo, spellInfo } from "./spellinfo.mjs";
+import { resetSpellVisuals, searchSpellVisuals, visualOfSpell } from "./spellvisual.mjs";
+import { resetSounds, searchSounds, soundFile } from "./sounds.mjs";
+import { creatureNorm, itemBudget, resetCurves } from "./curves.mjs";
+import { armorComponents, characterMesh, characterRaces, resetCharacter } from "./character.mjs";
 import { archiveAddonLogic, buildAddon, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
 import { extractUiTextures, searchUiTextures, uiFileFor, uiTexturesStatus } from "./textures.mjs";
 import { eventList, extractFrameXml, frameXmlStatus, resetFrameXml, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
@@ -142,6 +148,10 @@ const MIME = {
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
     ".ttf": "font/ttf",
+    // Без этих двух звук уходил бы как application/octet-stream, и играть его
+    // или нет, решал бы браузер по догадке.
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
 };
 
 
@@ -285,6 +295,14 @@ const ROUTES = [
             resetIcons();
             // Клиент мог смениться — разобранные модели больше не про него.
             resetMeshCache();
+            // Визуалы читаются из DBC датасета, а распакованный звук — из клиента:
+            // сменилось и то и другое, значит справочники больше не про них.
+            resetSpellVisuals();
+            resetSounds();
+            // Эталоны считаны из прежнего датасета, модель персонажа — из прежнего
+            // клиента: после смены и то и другое больше не про то, о чём спросят.
+            resetCurves();
+            resetCharacter();
             resetLookups();
             resetSql();
             resetTdb();
@@ -317,6 +335,23 @@ const ROUTES = [
         // Ответ — окно выдачи плюс total: интерфейс показывает «показано N из M»
         // и умеет догрузить остальное (заклинаний в датасете десятки тысяч).
         handle: (_match, _request, url) => searchSpells(url.searchParams.get("q") ?? "", { limit: limitOf(url, 40), offset: offsetOf(url) }),
+    },
+    {
+        // Визуал заклинания выбирается «как у такого-то»: в SpellVisual.dbc нет ни
+        // одной строковой колонки, поэтому образцом служит существующее заклинание.
+        method: "GET",
+        path: /^\/api\/search\/spell-visuals$/,
+        handle: (_match, _request, url) => searchSpellVisuals(url.searchParams.get("q") ?? "", { limit: limitOf(url, 40), offset: offsetOf(url) }),
+    },
+    {
+        method: "GET",
+        path: /^\/api\/spell-visual\/(\d+)$/,
+        handle: (match) => ({ spell: Number(match[1]), visual: visualOfSpell(Number(match[1])) }),
+    },
+    {
+        method: "GET",
+        path: /^\/api\/search\/sounds$/,
+        handle: (_match, _request, url) => searchSounds(url.searchParams.get("q") ?? "", { limit: limitOf(url, 40), offset: offsetOf(url) }),
     },
     {
         method: "GET",
@@ -418,6 +453,45 @@ const ROUTES = [
             const body = await readBody(request);
             return { ok: cancelJob(String(body.key ?? "")) };
         },
+    },
+    {
+        // Эталон характеристик из RandPropPoints.dbc: сколько «нормально» для
+        // этого уровня и качества. Читается из датасета, база не нужна.
+        method: "GET",
+        path: /^\/api\/curves\/item$/,
+        handle: (_match, _request, url) =>
+            itemBudget(Number(url.searchParams.get("level")) || 0, url.searchParams.get("quality") ?? "", url.searchParams.get("slot") ?? undefined),
+    },
+    {
+        // Норма существа по уровню: медиана здоровья и урона в самой игре.
+        method: "GET",
+        path: /^\/api\/curves\/creature$/,
+        handle: (_match, _request, url) => creatureNorm(Number(url.searchParams.get("level")) || 0),
+    },
+    {
+        // Примерочная: играбельные расы клиента.
+        method: "GET",
+        path: /^\/api\/character\/races$/,
+        handle: () => characterRaces(),
+    },
+    {
+        // Модель персонажа выбранной внешности — в том же виде, что и прочие модели.
+        method: "GET",
+        path: /^\/api\/character\/mesh$/,
+        handle: (_match, _request, url) =>
+            characterMesh({
+                race: Number(url.searchParams.get("race")) || 0,
+                sex: Number(url.searchParams.get("sex")) || 0,
+                skin: Number(url.searchParams.get("skin")) || 0,
+                hair: Number(url.searchParams.get("hair")) || 0,
+                hairColor: Number(url.searchParams.get("hairColor")) || 0,
+            }),
+    },
+    {
+        // Куски текстуры брони: именно ими игра «надевает» вещь на тело.
+        method: "GET",
+        path: /^\/api\/character\/armor\/(\d+)$/,
+        handle: (match, _request, url) => armorComponents(Number(match[1]), { sex: Number(url.searchParams.get("sex")) || 0 }),
     },
     {
         // Первый запуск: что распаковывается прямо сейчас и что осталось.
@@ -841,6 +915,23 @@ async function serveStatic(request, response, url) {
         return true;
     }
 
+    // Звук из клиента: /sound/3-0.wav — распаковывается по первому запросу.
+    const sound = /^\/sound\/(\d+)-(\d+)\.(wav|mp3)$/i.exec(url.pathname);
+    if (sound) {
+        let file = "";
+        try {
+            file = await soundFile(Number(sound[1]), Number(sound[2]));
+        } catch {
+            file = "";
+        }
+        if (!file) {
+            response.writeHead(404).end("no sound");
+            return true;
+        }
+        sendFile(response, file);
+        return true;
+    }
+
     // Распакованные текстуры и шрифты клиента: /ui/Interface/Buttons/X.png, /ui/Fonts/X.TTF
     if (url.pathname.startsWith("/ui/")) {
         let file = "";
@@ -980,6 +1071,14 @@ function start() {
                 firstRunOnStart();
             } catch (error) {
                 console.warn(`[студия] первый запуск: ${error.message}`);
+            }
+            // Папки от аварийно завершённых запусков: подбираем их один раз здесь,
+            // а не при распаковке — только сейчас видно, что мы никому не мешаем.
+            try {
+                const left = sweepModelTemp() + sweepMeshTemp();
+                if (left > 0) console.log(`[студия] убрано брошенных временных папок: ${left}`);
+            } catch {
+                /* не убралось — не беда, попробуем в следующий запуск */
             }
             // Индекс офлайн-дампа собирается пару секунд. Раньше эти секунды ждал
             // первый же поиск по предметам; теперь они проходят до того, как спросят.

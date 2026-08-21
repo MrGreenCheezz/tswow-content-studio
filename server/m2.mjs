@@ -29,14 +29,58 @@ const TEMP_ROOT = join(STUDIO_ROOT, "cache", "m2.tmp");
  */
 let tempCounter = 0;
 function newTemp() {
-    // Первая распаковка за запуск убирает мусор от прошлого: своих папок у нас
-    // ещё нет, а от оборванного запуска они могли остаться.
-    if (tempCounter === 0) rmSync(TEMP_ROOT, { recursive: true, force: true });
+    // Общую папку не чистим НИКОГДА. Прежняя уборка «мусора от прошлого запуска»
+    // при первой же распаковке сносила TEMP_ROOT целиком — вместе с папками
+    // чужих процессов, которые распаковывали прямо в этот момент. Ловилось это
+    // как EBUSY на ровном месте: студия открыта, тесты идут, и кто-то из двоих
+    // теряет файлы. Своя папка на распаковку убирается сама (см. вызовы rmSync
+    // ниже), а осиротевшие после аварийного завершения подбирает sweepTemp().
     tempCounter += 1;
     const dir = join(TEMP_ROOT, `${process.pid}-${tempCounter}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     return dir;
+}
+
+/**
+ * Убрать из временной папки чужие брошенные подпапки — те, чей процесс уже не жив.
+ * Вызывается один раз при старте студии, а не при распаковке: только в этот
+ * момент можно быть уверенным, что мы никому не мешаем.
+ *
+ * Функция общая: тем же способом временную папку заводит server/models.mjs.
+ */
+export function sweepTempRoot(root) {
+    let names = [];
+    try {
+        names = readdirSync(root);
+    } catch {
+        return 0;
+    }
+    let removed = 0;
+    for (const name of names) {
+        const pid = Number(String(name).split("-")[0]);
+        if (!Number.isFinite(pid) || pid === process.pid) continue;
+        try {
+            // Сигнал 0 ничего не посылает — только проверяет, жив ли процесс.
+            process.kill(pid, 0);
+            continue; // жив: его папка не наша забота
+        } catch (error) {
+            // EPERM означает «процесс есть, но не наш» — тоже не трогаем.
+            if (error?.code === "EPERM") continue;
+        }
+        try {
+            rmSync(join(root, name), { recursive: true, force: true });
+            removed += 1;
+        } catch {
+            /* занято прямо сейчас — оставим на следующий раз */
+        }
+    }
+    return removed;
+}
+
+/** Уборка временной папки разбора моделей. */
+export function sweepTemp() {
+    return sweepTempRoot(TEMP_ROOT);
 }
 
 /** Строка списка для mpqextractor: «плоскоеИмя.расширение<таб>путь в клиенте». */

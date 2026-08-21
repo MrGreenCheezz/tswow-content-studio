@@ -5,7 +5,7 @@ import { BEHAVIOR_ACTIONS, BEHAVIOR_EVENTS, BEHAVIOR_TARGETS } from "/shared/beh
 import { CRITERIA_TYPES } from "/shared/recipes/achievement.mjs";
 import { checkLoot, simulateLoot } from "/shared/loot-sim.mjs";
 import { fieldMeta, helpFor } from "/shared/effect-help.mjs";
-import { iconShortName, iconUrl, pickCatalogEntry, pickDatabaseEntry, pickIcon, pickSpell, refBadge } from "./pickers.mjs";
+import { iconShortName, iconUrl, pickCatalogEntry, pickDatabaseEntry, pickIcon, pickSound, pickSpell, pickSpellVisual, refBadge } from "./pickers.mjs";
 import { STAT_LIST, SPELL_TRIGGERS } from "/shared/recipes/item.mjs";
 import { h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
@@ -875,6 +875,78 @@ export function renderField(field, values, onChange, ctx) {
             // на глаза во время правки, а не лежал в отдельном окне.
             node.append(itemBudgetBlock(values));
             return node;
+        }
+
+        // Три звука заклинания: у клиента они висят на разных наборах визуала,
+        // и одним полем не обойтись — человек выбрал бы звук, а услышал не там.
+        case "spellSounds": {
+            const value = current && typeof current === "object" ? current : {};
+            values[field.name] = value;
+            const SLOTS = [
+                { key: "cast", label: "При произнесении" },
+                { key: "impact", label: "При попадании" },
+                { key: "missile", label: "Пока летит" },
+            ];
+            const slotRow = (slot) => {
+                const id = Number(value[slot.key]) || 0;
+                const label = h("div", { class: "grow small" }, id ? `#${id}` : h("span", { class: "muted" }, "не выбран"));
+                return h(
+                    "div",
+                    { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" } },
+                    h("div", { class: "small muted", style: { width: "130px" } }, slot.label),
+                    h(
+                        "div",
+                        { class: "picker-value grow" },
+                        label,
+                        id
+                            ? h("button", { class: "btn small ghost", title: "Послушать", onClick: () => new Audio(`/sound/${id}-0.wav`).play().catch(() => {}) }, "▶")
+                            : null,
+                        h(
+                            "button",
+                            {
+                                class: "btn small",
+                                onClick: async () => {
+                                    const picked = await pickSound(id);
+                                    if (!picked) return;
+                                    value[slot.key] = picked.id;
+                                    set(value);
+                                },
+                            },
+                            "…",
+                        ),
+                        id ? h("button", { class: "btn small ghost", onClick: () => { delete value[slot.key]; set(value); } }, "×") : null,
+                    ),
+                );
+            };
+            return withHint(field, h("div", {}, ...SLOTS.map(slotRow)));
+        }
+
+        case "spellVisual": {
+            const number = Number(current) || 0;
+            const label = h("div", { class: "grow small" }, number ? t("вид №{1}", { 1: number }) : h("span", { class: "muted" }, "как у заклинания-основы"));
+            return withHint(
+                field,
+                h(
+                    "div",
+                    { class: "picker-value" },
+                    label,
+                    h(
+                        "button",
+                        {
+                            class: "btn small",
+                            onClick: async () => {
+                                const picked = await pickSpellVisual(number);
+                                if (!picked) return;
+                                set(picked.visual);
+                            },
+                        },
+                        "…",
+                    ),
+                    number
+                        ? h("button", { class: "btn small ghost", title: "Вернуть вид заклинания-основы", onClick: () => set(0) }, "×")
+                        : null,
+                ),
+            );
         }
 
         // Поле без данных: модель персонажа выбранной расы и пола.
