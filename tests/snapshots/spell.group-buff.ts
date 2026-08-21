@@ -7,7 +7,9 @@ SPELL_SNAP_GROUP_BUFF
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Даёт всей группе в радиусе 40 м усиление на $d.")
-    .AuraDescription.ruRU.set("Даёт всей группе в радиусе 40 м усиление на $d.");
+    .AuraDescription.ruRU.set("Даёт всей группе в радиусе 40 м усиление на $d.")
+    .Description.enGB.set("Grants a beneficial effect to all party members within 40 yards for $d.")
+    .AuraDescription.enGB.set("Grants a beneficial effect to all party members within 40 yards for $d.");
 
 SPELL_SNAP_GROUP_BUFF.SchoolMask.set(["HOLY"]);
 SPELL_SNAP_GROUP_BUFF.CastTime.setSimple(0);

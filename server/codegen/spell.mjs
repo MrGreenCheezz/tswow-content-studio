@@ -6,6 +6,23 @@ import { constantName, quote } from "../../shared/model.mjs";
 import { CORE_PROC_FLAGS } from "../../shared/recipes/spell.mjs";
 import { chain, entryExpression, hasId, hasLoc, idOf, isNumber, locCalls, locEntries, locLabel, modifyBanner, Writer } from "./emit.mjs";
 
+/**
+ * Слово «ранг» в подписи заклинания — по колонкам DBC.
+ *
+ * Это игровой текст, а не строка интерфейса, поэтому через словарь переводов он
+ * не идёт: клиент читает ту колонку, которая соответствует его языку, независимо
+ * от того, на каком языке работает студия.
+ */
+const RANK_WORD = {
+    ruRU: "Ранг",
+    enGB: "Rank",
+    deDE: "Rang",
+    frFR: "Rang",
+    esES: "Rango",
+    zhCN: "等级",
+    koKR: "레벨",
+};
+
 /** Разбивает пояснение на строки комментария нужной ширины. */
 function wrapComment(text, width) {
     const words = String(text).split(/\s+/);
@@ -244,8 +261,13 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
     writer.line(`export const ${variable} = ${entryExpression(ir, "std.Spells", createArgs)};`);
     writer.blank();
     if (ir.rankNumber) {
-        writer.line(`${variable}.Subtext.ruRU.set(${quote(`Ранг ${ir.rankNumber}`)});`);
-        writer.line(`${variable}.Subtext.enGB.set(${quote(`Rank ${ir.rankNumber}`)});`);
+        // Подпись ранга под названием заклинания. Печатаем на всех языках, для
+        // которых знаем слово: раньше их было два, и немецкий клиент не видел
+        // под названием ничего. Языки, которых тут нет, лучше оставить пустыми —
+        // выдуманный перевод в игре заметнее пустоты.
+        for (const [column, word] of Object.entries(RANK_WORD)) {
+            writer.line(`${variable}.Subtext.${column}.set(${quote(`${word} ${ir.rankNumber}`)});`);
+        }
         writer.line(`${variable}.Rank.set(${ir.firstRankVariable ?? variable}.ID, ${ir.rankNumber});`);
     }
 

@@ -3,10 +3,13 @@
 import { actionOf, eventOf, targetOf } from "../../shared/behaviors.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
 import { entryExpression, enumKey, hasId, hasLoc, idOf, locAssign, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
-import { lootCall } from "./world.mjs";
+import { lootCall, lootWarnings } from "./world.mjs";
 
 /** Таблица добычи: собственная копия, чтобы не трогать чужие таблицы. */
-function emitLoot(writer, target, rows, title, ctx) {
+function emitLoot(writer, target, rows, title, ctx, warnings, label) {
+    // Придирки к таблице считаются раньше печати: пустая таблица ничего не печатает,
+    // но сказать о её строках всё равно есть что.
+    lootWarnings(rows, label, warnings, title);
     if (!rows?.length) return;
     writer.blank();
     writer.line(`// ${title}`);
@@ -299,9 +302,9 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
 
     const extras = [];
     emitGossip(writer, variable, ir.gossip, ir.id, ctx, extras);
-    emitLoot(writer, `${variable}.NormalLoot`, ir.loot, "Добыча с трупа", ctx);
-    emitLoot(writer, `${variable}.SkinningLoot`, ir.skinningLoot, "Добыча при снятии шкуры", ctx);
-    emitLoot(writer, `${variable}.PickpocketLoot`, ir.pickpocketLoot, "Добыча из карманов", ctx);
+    emitLoot(writer, `${variable}.NormalLoot`, ir.loot, "Добыча с трупа", ctx, warnings, locLabel(ir.name, ir.id));
+    emitLoot(writer, `${variable}.SkinningLoot`, ir.skinningLoot, "Добыча при снятии шкуры", ctx, warnings, locLabel(ir.name, ir.id));
+    emitLoot(writer, `${variable}.PickpocketLoot`, ir.pickpocketLoot, "Добыча из карманов", ctx, warnings, locLabel(ir.name, ir.id));
     emitBehaviors(writer, variable, ir.behaviors, warnings, locLabel(ir.name, ir.id), ctx);
 
     const patrol = ir.patrol ?? [];

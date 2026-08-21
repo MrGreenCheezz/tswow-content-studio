@@ -101,9 +101,12 @@ export const WORLD_RECIPES = [
         emoji: "🦅",
         fields: [
             { name: "startName", label: "Площадка А: название", type: "loc", default: { ru: "", en: "" } },
-            { name: "startPos", label: "Площадка А: точка", type: "spawns", default: [], hint: "Одна точка: где стоит распорядитель полётов и куда садится маунт." },
+            // required: без обеих точек маршрут не создаётся вовсе — генератор печатает
+            // только комментарий. Звёздочка в форме и предупреждение сборки говорят об
+            // этом заранее, а не после того, как человек нажал «Собрать код».
+            { name: "startPos", label: "Площадка А: точка", type: "spawns", default: [], required: true, requiredNote: "", hint: "Одна точка: где стоит распорядитель полётов и куда садится маунт." },
             { name: "endName", label: "Площадка Б: название", type: "loc", default: { ru: "", en: "" } },
-            { name: "endPos", label: "Площадка Б: точка", type: "spawns", default: [] },
+            { name: "endPos", label: "Площадка Б: точка", type: "spawns", default: [], required: true, requiredNote: "" },
             { name: "points", label: "Промежуточные точки полёта (от А к Б)", type: "flightPoints", default: [] },
             { name: "costCopper", label: "Стоимость, медь", type: "number", default: 500, min: 0, hint: "100 меди = 1 серебро, 10000 = 1 золото." },
             { name: "mount", label: "Существо-маунт (0 — грифон/виверна по умолчанию)", type: "creature", default: 0 },

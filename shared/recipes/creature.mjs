@@ -203,7 +203,9 @@ export const CREATURE_RECIPES = [
         hint: "Обучает заклинаниям за деньги.",
         emoji: "📚",
         fields: [
-            { name: "greeting", label: "Приветствие в окне обучения", type: "loc", default: { ru: "Чему тебя научить?", en: "" } },
+            // Заготовка на двух языках, а не на одном: русский текст, подставленный
+            // англоязычному автору, уезжал в игру незамеченным.
+            { name: "greeting", label: "Приветствие в окне обучения", type: "loc", default: { ru: "Чему тебя научить?", en: "What can I teach you?" } },
             { name: "teaches", label: "Чему учит", type: "trainerSpells", default: [] },
             ...combatFields({ faction: 35, levelMin: 40, levelMax: 40, movement: "IDLE" }),
         ],
@@ -232,7 +234,9 @@ export const CREATURE_RECIPES = [
         hint: "Окно разговора с вариантами ответов и действиями.",
         emoji: "💬",
         fields: [
-            { name: "gossipText", label: "Что говорит при обращении", type: "locLong", default: { ru: "Приветствую, путник.", en: "" } },
+            // Заготовка на двух языках: русская реплика, подставленная англоязычному
+            // автору, уезжала в игру незамеченной.
+            { name: "gossipText", label: "Что говорит при обращении", type: "locLong", default: { ru: "Приветствую, путник.", en: "Greetings, traveller." } },
             { name: "options", label: "Варианты ответа", type: "gossipOptions", default: [] },
             { name: "vendorGoods", label: "Товары (если есть вариант «Торговля»)", type: "vendorGoods", default: [] },
             ...combatFields({ faction: 35, levelMin: 30, levelMax: 30, movement: "IDLE" }),

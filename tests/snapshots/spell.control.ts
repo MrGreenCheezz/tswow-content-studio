@@ -8,8 +8,8 @@ SPELL_SNAP_CONTROL
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Оглушает цель на $d.")
     .AuraDescription.ruRU.set("Оглушает цель на $d.")
-    .Description.enGB.set("Disables the target for $d.")
-    .AuraDescription.enGB.set("Disables the target for $d.");
+    .Description.enGB.set("Stuns the target for $d.")
+    .AuraDescription.enGB.set("Stuns the target for $d.");
 
 SPELL_SNAP_CONTROL.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_CONTROL.CastTime.setSimple(0);

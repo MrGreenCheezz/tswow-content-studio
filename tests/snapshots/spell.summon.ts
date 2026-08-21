@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: призыв существа (временное существо (исчезает по времени))
+// Не заполнено обязательное поле «ID существа» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_SUMMON = std.Spells.create(MODULE, "snap-summon", 688);
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_SUMMON
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Призывает существо на помощь.")
-    .AuraDescription.ruRU.set("Призывает существо на помощь.");
+    .AuraDescription.ruRU.set("Призывает существо на помощь.")
+    .Description.enGB.set("Summons a creature to aid you.")
+    .AuraDescription.enGB.set("Summons a creature to aid you.");
 
 SPELL_SNAP_SUMMON.SchoolMask.set(["SHADOW"]);
 SPELL_SNAP_SUMMON.CastTime.setSimple(2000);

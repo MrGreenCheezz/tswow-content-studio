@@ -3970,5 +3970,8 @@
  "У этой причёски нет своей текстуры — в клиенте это лысый вариант.": "This hairstyle has no texture of its own — in the client it is the bald variant.",
  "RandPropPoints.dbc знает уровни предметов с {1} по {2} — уровня {3} в таблице нет.": "RandPropPoints.dbc covers item levels {1} to {2} — level {3} is not in the table.",
  "Эталон считается для уровней с 1 по {1}, а спрошен {2}.": "The reference is computed for levels 1 to {1}, but {2} was asked for.",
- "У одного звука бывает несколько вариантов — игра выбирает случайный. Кнопки ▶ проигрывают каждый.": "One sound often has several variants and the game picks one at random. The ▶ buttons play each of them."
+ "У одного звука бывает несколько вариантов — игра выбирает случайный. Кнопки ▶ проигрывают каждый.": "One sound often has several variants and the game picks one at random. The ▶ buttons play each of them.",
+ "Не заполнено обязательное поле «{1}» — без него запись создастся, но работать не будет.": "Required field “{1}” is empty — the record will be created, but it will not work.",
+ "«{1}», таблица «{2}»: {3}": "“{1}”, table “{2}”: {3}",
+ "«{1}», таблица добычи: {2}": "“{1}”, loot table: {2}"
 }

@@ -7,7 +7,9 @@ SPELL_SNAP_THORNS
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("В течение $d наносит $s1 ед. урона каждому, кто атакует цель в ближнем бою.")
-    .AuraDescription.ruRU.set("В течение $d наносит $s1 ед. урона каждому, кто атакует цель в ближнем бою.");
+    .AuraDescription.ruRU.set("В течение $d наносит $s1 ед. урона каждому, кто атакует цель в ближнем бою.")
+    .Description.enGB.set("For $d, deals $s1 damage to anyone who strikes the target in melee.")
+    .AuraDescription.enGB.set("For $d, deals $s1 damage to anyone who strikes the target in melee.");
 
 SPELL_SNAP_THORNS.SchoolMask.set(["NATURE"]);
 SPELL_SNAP_THORNS.CastTime.setSimple(0);

@@ -7,7 +7,9 @@ SPELL_SNAP_CHARGE
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Совершает рывок к цели и оглушает её на $d.")
-    .AuraDescription.ruRU.set("Совершает рывок к цели и оглушает её на $d.");
+    .AuraDescription.ruRU.set("Совершает рывок к цели и оглушает её на $d.")
+    .Description.enGB.set("Charges the target, stunning it for $d.")
+    .AuraDescription.enGB.set("Charges the target, stunning it for $d.");
 
 SPELL_SNAP_CHARGE.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_CHARGE.CastTime.setSimple(0);

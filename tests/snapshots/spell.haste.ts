@@ -7,7 +7,9 @@ SPELL_SNAP_HASTE
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Увеличивает скорость атаки и произнесения заклинаний на 30% на $d.")
-    .AuraDescription.ruRU.set("Увеличивает скорость атаки и произнесения заклинаний на 30% на $d.");
+    .AuraDescription.ruRU.set("Увеличивает скорость атаки и произнесения заклинаний на 30% на $d.")
+    .Description.enGB.set("Increases attack and spell casting speed by 30% for $d.")
+    .AuraDescription.enGB.set("Increases attack and spell casting speed by 30% for $d.");
 
 SPELL_SNAP_HASTE.SchoolMask.set(["NATURE"]);
 SPELL_SNAP_HASTE.CastTime.setSimple(0);

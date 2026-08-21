@@ -601,7 +601,9 @@ export const SPELL_RECIPES = [
         emoji: "🐾",
         defaults: { parent: 688 },
         fields: [
-            { name: "creature", label: "ID существа", type: "number", default: 0, min: 0, hint: "Entry из creature_template." },
+            // required: без номера существа рецепт печатает MiscValueA.set(0) —
+            // код собирается, а в игре не призывается никто.
+            { name: "creature", label: "ID существа", type: "number", default: 0, min: 0, required: true, hint: "Entry из creature_template." },
             {
                 name: "summonKind",
                 label: "Кем призвано существо",

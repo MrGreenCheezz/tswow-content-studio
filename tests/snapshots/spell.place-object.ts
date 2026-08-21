@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: установка игрового объекта
+// Не заполнено обязательное поле «Какой объект поставить» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_PLACE_OBJECT = std.Spells.create(MODULE, "snap-place-object");
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_PLACE_OBJECT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Устанавливает объект, который простоит $d.")
-    .AuraDescription.ruRU.set("Устанавливает объект, который простоит $d.");
+    .AuraDescription.ruRU.set("Устанавливает объект, который простоит $d.")
+    .Description.enGB.set("Places an object that remains for $d.")
+    .AuraDescription.enGB.set("Places an object that remains for $d.");
 
 SPELL_SNAP_PLACE_OBJECT.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_PLACE_OBJECT.CastTime.setSimple(1000);

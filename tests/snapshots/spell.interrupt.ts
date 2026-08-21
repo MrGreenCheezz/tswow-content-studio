@@ -7,7 +7,9 @@ SPELL_SNAP_INTERRUPT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Прерывает произносимое целью заклинание и не даёт применять заклинания той же школы в течение $d.")
-    .AuraDescription.ruRU.set("Прерывает произносимое целью заклинание и не даёт применять заклинания той же школы в течение $d.");
+    .AuraDescription.ruRU.set("Прерывает произносимое целью заклинание и не даёт применять заклинания той же школы в течение $d.")
+    .Description.enGB.set("Interrupts spellcasting and prevents any spell from that school from being cast for $d.")
+    .AuraDescription.enGB.set("Interrupts spellcasting and prevents any spell from that school from being cast for $d.");
 
 SPELL_SNAP_INTERRUPT.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_INTERRUPT.CastTime.setSimple(0);

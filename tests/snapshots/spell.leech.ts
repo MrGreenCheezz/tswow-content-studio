@@ -7,7 +7,9 @@ SPELL_SNAP_LEECH
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Наносит цели $s1 ед. урона от тёмной магии и восстанавливает вам здоровье на 100% от нанесённого урона.")
-    .AuraDescription.ruRU.set("Наносит цели $s1 ед. урона от тёмной магии и восстанавливает вам здоровье на 100% от нанесённого урона.");
+    .AuraDescription.ruRU.set("Наносит цели $s1 ед. урона от тёмной магии и восстанавливает вам здоровье на 100% от нанесённого урона.")
+    .Description.enGB.set("Deals $s1 shadow damage to the target and restores health to you equal to 100% of the damage dealt.")
+    .AuraDescription.enGB.set("Deals $s1 shadow damage to the target and restores health to you equal to 100% of the damage dealt.");
 
 SPELL_SNAP_LEECH.SchoolMask.set(["SHADOW"]);
 SPELL_SNAP_LEECH.CastTime.setSimple(0);

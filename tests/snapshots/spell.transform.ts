@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: превращение
+// Не заполнено обязательное поле «В кого превращать» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_TRANSFORM = std.Spells.create(MODULE, "snap-transform", 118);
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_TRANSFORM
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Превращает цель в другое существо на $d.")
-    .AuraDescription.ruRU.set("Превращает цель в другое существо на $d.");
+    .AuraDescription.ruRU.set("Превращает цель в другое существо на $d.")
+    .Description.enGB.set("Transforms the target into another creature for $d.")
+    .AuraDescription.enGB.set("Transforms the target into another creature for $d.");
 
 SPELL_SNAP_TRANSFORM.SchoolMask.set(["ARCANE"]);
 SPELL_SNAP_TRANSFORM.CastTime.setSimple(1500);

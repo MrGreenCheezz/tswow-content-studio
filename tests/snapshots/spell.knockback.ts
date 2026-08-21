@@ -7,7 +7,9 @@ SPELL_SNAP_KNOCKBACK
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Отбрасывает врагов в радиусе 8 м.")
-    .AuraDescription.ruRU.set("Отбрасывает врагов в радиусе 8 м.");
+    .AuraDescription.ruRU.set("Отбрасывает врагов в радиусе 8 м.")
+    .Description.enGB.set("Knocks back all enemies within 8 yards.")
+    .AuraDescription.enGB.set("Knocks back all enemies within 8 yards.");
 
 SPELL_SNAP_KNOCKBACK.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_KNOCKBACK.CastTime.setSimple(0);

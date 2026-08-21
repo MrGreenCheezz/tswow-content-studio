@@ -7,7 +7,9 @@ SPELL_SNAP_DISPEL
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Снимает с союзника 1 эффект.")
-    .AuraDescription.ruRU.set("Снимает с союзника 1 эффект.");
+    .AuraDescription.ruRU.set("Снимает с союзника 1 эффект.")
+    .Description.enGB.set("Removes 1 effect from an ally.")
+    .AuraDescription.enGB.set("Removes 1 effect from an ally.");
 
 SPELL_SNAP_DISPEL.SchoolMask.set(["HOLY"]);
 SPELL_SNAP_DISPEL.CastTime.setSimple(0);

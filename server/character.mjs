@@ -274,17 +274,22 @@ function visibleParts(mesh, ids, hairGeoset) {
 
 /**
  * Текстура на слот модели по его типу.
- * 1 — тело, 6 — волосы, 8 — «доп. шкура»: у тауренов туда идёт как раз строка
- * причёски из CharSections, у остальных рас этого слота нет. 2 — надетая вещь:
- * на голом персонаже пусто, ею занимается armorComponents().
+ * 1 — тело, 6 — волосы, 8 — «доп. шкура». 2 — надетая вещь: на голом персонаже
+ * пусто, ею занимается armorComponents().
+ *
+ * Слот 8 есть у тауренов, и туда шла та же строка, что и в слот волос. Это было
+ * ошибкой: у таурена первый файл слоя волос одинаков для всех цветов гривы
+ * (TaurenMaleFaceLower04_18), а цвет лежит во втором — ScalpLowerHair00_00,
+ * _01, _02. Из-за этого смена цвета гривы в примерочной ничего не меняла.
  */
 function textureForType(type, look) {
     switch (type) {
         case 1:
             return look.body;
         case 6:
-        case 8:
             return look.hair;
+        case 8:
+            return look.scalpLower || look.scalpUpper || look.hair;
         default:
             return "";
     }

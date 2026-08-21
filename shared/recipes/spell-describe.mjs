@@ -4,8 +4,6 @@
 // $t1 — период тика. Клиент подставит числа сам, поэтому описание останется
 // верным, даже если потом поменять урон.
 
-import { SCHOOL_OPTIONS } from "./spell.mjs";
-
 const SCHOOL_GENITIVE = {
     PHYSICAL: "физического урона",
     HOLY: "урона от светлой магии",
@@ -113,28 +111,143 @@ export function describeSpell(recipeId, values = {}) {
     }
 }
 
-/** Английский вариант — простые шаблоны для тех же рецептов. */
+// ── Английские таблицы ────────────────────────────────────────────────────────
+// Отдельные словари, а не перевод русских строк: у школ и характеристик в
+// подсказках WoW свои устоявшиеся написания.
+
+const SCHOOL_ENGLISH = {
+    PHYSICAL: "physical",
+    HOLY: "holy",
+    FIRE: "fire",
+    NATURE: "nature",
+    FROST: "frost",
+    SHADOW: "shadow",
+    ARCANE: "arcane",
+};
+
+const STAT_ENGLISH = {
+    STRENGTH: "Strength",
+    AGILITY: "Agility",
+    STAMINA: "Stamina",
+    INTELLECT: "Intellect",
+    SPIRIT: "Spirit",
+    ALL: "all stats",
+};
+
+const POWER_ENGLISH = {
+    MANA: "mana",
+    RAGE: "rage",
+    ENERGY: "energy",
+    RUNIC_POWER: "runic power",
+};
+
+// Те же шесть видов контроля, что в CONTROL_TEXT, но словами игры.
+const CONTROL_TEXT_EN = {
+    stun: "Stuns the target for $d.",
+    root: "Roots the target in place for $d.",
+    fear: "Causes the target to flee in terror for $d.",
+    silence: "Silences the target, preventing it from casting spells for $d.",
+    disarm: "Disarms the target for $d.",
+    confuse: "Disorients the target for $d.",
+};
+
+/** Английское название школы: "fire", "frost", … Пустая строка — школа не выбрана. */
+const schoolEn = (values) => SCHOOL_ENGLISH[values.school] ?? "";
+
+/** «$s1 fire damage», а без школы — просто «$s1 damage», без двойного пробела. */
+const damageEn = (values) => ["$s1", schoolEn(values), "damage"].filter(Boolean).join(" ");
+
+/** Множественное число по-английски: 1 effect / 2 effects. */
+const plural = (count, one, many) => (count === 1 ? one : many);
+
+/**
+ * Английское описание для рецепта заклинания.
+ *
+ * Ветвления повторяют describeSpell один в один: где русский текст меняется от
+ * значений, английский обязан меняться так же. Макросы клиента ($s1, $s2, $t1, $d)
+ * переносятся без изменений — номер эффекта у них общий на оба языка.
+ */
 export function describeSpellEn(recipeId, values = {}) {
-    const schoolEn = SCHOOL_OPTIONS.find((option) => option.value === values.school)?.value?.toLowerCase() ?? "";
     switch (recipeId) {
         case "damage":
-            return `Deals $s1 ${schoolEn} damage to the target.`;
+            return `Deals ${damageEn(values)} to the target.`;
         case "aoe-damage":
-            return `Deals $s1 ${schoolEn} damage to all enemies within ${num(values.radius, 8)} yards.`;
+            return `Deals ${damageEn(values)} to all enemies within ${num(values.radius, 8)} yards.`;
         case "dot":
-            return `Deals $s1 ${schoolEn} damage every $t1 sec for $d.`;
+            return `Deals ${damageEn(values)} every $t1 sec for $d.`;
         case "heal":
-            return "Heals the target for $s1.";
+            return values.self ? "Heals you for $s1." : "Heals the target for $s1.";
         case "hot":
-            return "Heals the target for $s1 every $t1 sec for $d.";
+            return values.self
+                ? "Heals you for $s1 every $t1 sec for $d."
+                : "Heals the target for $s1 every $t1 sec for $d.";
         case "shield":
-            return "Absorbs $s1 damage for $d.";
+            // allSchools — щит от любой школы; иначе поглощается только выбранная.
+            return values.allSchools ? "Absorbs $s1 damage for $d." : `Absorbs $s1 ${schoolEn(values)} damage for $d.`;
         case "buff-stat":
-            return values.percent ? "Increases a stat by $s1% for $d." : "Increases a stat by $s1 for $d.";
+            return values.percent
+                ? `Increases ${STAT_ENGLISH[values.stat] ?? "a stat"} by $s1% for $d.`
+                : `Increases ${STAT_ENGLISH[values.stat] ?? "a stat"} by $s1 for $d.`;
         case "slow":
             return `Reduces movement speed by ${Math.abs(num(values.percent, 50))}% for $d.`;
         case "control":
-            return "Disables the target for $d.";
+            return CONTROL_TEXT_EN[values.control] ?? "Disables the target for $d.";
+        case "leech":
+            return `Deals ${damageEn(values)} to the target and restores health to you equal to ${num(values.leechPercent, 100)}% of the damage dealt.`;
+        case "weapon-strike":
+            return `Deals ${num(values.percent, 100)}% weapon damage${num(values.bonus, 0) > 0 ? " plus an additional $s2 damage" : ""}.`;
+        case "restore-power":
+            return `Instantly restores $s1 ${POWER_ENGLISH[values.power] ?? "mana"}.`;
+        case "thorns":
+            return `For $d, deals $s1 damage to anyone who strikes ${values.self ? "you" : "the target"} in melee.`;
+        case "speed":
+            return `Increases movement speed by ${num(values.percent, 40)}% for $d.`;
+        case "haste":
+            return `Increases ${values.melee && values.casting ? "attack and spell casting speed" : values.casting ? "spell casting speed" : "attack speed"} by ${num(values.percent, 30)}% for $d.`;
+        case "group-buff":
+            // Какой именно эффект — выбирает автор рецепта, поэтому и русский текст
+            // говорит обобщённо «усиление».
+            return `Grants a beneficial effect to all party members within ${num(values.radius, 40)} yards for $d.`;
+        case "dispel":
+            return `Removes ${num(values.count, 1)} ${plural(num(values.count, 1), "effect", "effects")} from ${values.enemy ? "an enemy" : "an ally"}.`;
+        case "interrupt":
+            return "Interrupts spellcasting and prevents any spell from that school from being cast for $d.";
+        case "taunt":
+            return "Taunts the target to attack you.";
+        case "knockback":
+            return `Knocks back all enemies within ${num(values.radius, 8)} yards${num(values.damage, 0) > 0 ? " and deals $s2 damage to them" : ""}.`;
+        case "charge":
+            return `Charges the target${num(values.stunSeconds, 0) > 0 ? ", stunning it for $d" : ""}.`;
+        case "transform":
+            return `Transforms ${values.self ? "you" : "the target"} into another creature for $d.`;
+        case "mount":
+            return `Summons a rideable mount. Movement speed is increased by ${num(values.speed, 60)}%.`;
+        case "create-item":
+            return `Creates ${num(values.count, 1)} ${plural(num(values.count, 1), "item", "items")}.`;
+        case "learn":
+            return "Teaches you a new spell.";
+        case "place-object":
+            return "Places an object that remains for $d.";
+        case "resurrect":
+            return `Brings a dead ally back to life with ${num(values.healthPercent, 35)}% health and ${num(values.manaPercent, 35)}% mana.`;
+        case "immunity":
+            return values.mode === "damage"
+                ? "Makes you immune to all damage for $d."
+                : values.mode === "unattackable"
+                  ? "You cannot be targeted for $d."
+                  : `Grants complete immunity to ${schoolEn(values) || "magic"} damage for $d.`;
+        case "stealth":
+            return values.mode === "invisibility"
+                ? "Makes you invisible."
+                : "Allows you to move about unseen. Any action cancels the effect.";
+        case "passive-buff":
+            return "A permanent effect that stays active while the ability is known.";
+        case "proc":
+            return `Has a ${num(values.chance, 10)}% chance to cast an additional spell.`;
+        case "summon":
+            return "Summons a creature to aid you.";
+        case "teleport":
+            return "Teleports you to another location.";
         default:
             return "";
     }

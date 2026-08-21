@@ -7,7 +7,9 @@ SPELL_SNAP_PASSIVE_BUFF
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Постоянный эффект, пока способность изучена.")
-    .AuraDescription.ruRU.set("Постоянный эффект, пока способность изучена.");
+    .AuraDescription.ruRU.set("Постоянный эффект, пока способность изучена.")
+    .Description.enGB.set("A permanent effect that stays active while the ability is known.")
+    .AuraDescription.enGB.set("A permanent effect that stays active while the ability is known.");
 
 SPELL_SNAP_PASSIVE_BUFF.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_PASSIVE_BUFF.Duration.setSimple(-1);

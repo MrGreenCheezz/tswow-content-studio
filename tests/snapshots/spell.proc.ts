@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: пассивная способность с проком
+// Не заполнено обязательное поле «Какое заклинание применить» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_PROC = std.Spells.create(MODULE, "snap-proc");
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_PROC
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("С вероятностью 10% применяет дополнительное заклинание.")
-    .AuraDescription.ruRU.set("С вероятностью 10% применяет дополнительное заклинание.");
+    .AuraDescription.ruRU.set("С вероятностью 10% применяет дополнительное заклинание.")
+    .Description.enGB.set("Has a 10% chance to cast an additional spell.")
+    .AuraDescription.enGB.set("Has a 10% chance to cast an additional spell.");
 
 SPELL_SNAP_PROC.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_PROC.Duration.setSimple(-1);

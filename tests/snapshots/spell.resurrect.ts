@@ -7,7 +7,9 @@ SPELL_SNAP_RESURRECT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Возвращает погибшего союзника к жизни с 35% здоровья и 35% маны.")
-    .AuraDescription.ruRU.set("Возвращает погибшего союзника к жизни с 35% здоровья и 35% маны.");
+    .AuraDescription.ruRU.set("Возвращает погибшего союзника к жизни с 35% здоровья и 35% маны.")
+    .Description.enGB.set("Brings a dead ally back to life with 35% health and 35% mana.")
+    .AuraDescription.enGB.set("Brings a dead ally back to life with 35% health and 35% mana.");
 
 SPELL_SNAP_RESURRECT.SchoolMask.set(["HOLY"]);
 SPELL_SNAP_RESURRECT.CastTime.setSimple(10000);

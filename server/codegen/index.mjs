@@ -76,6 +76,11 @@ export function emitEntity(entity, catalog, moduleName) {
     const emitter = EMITTERS[entity.kind];
     if (!emitter) throw new Error(`Тип контента «${entity.kind}» пока не поддерживается конструктором.`);
     const ir = buildIR(entity);
+    // Замечания рецепта (незаполненное обязательное поле, ссылка не того рода)
+    // печатаются в комментарий записи, но в предпросмотре формы человек смотрит
+    // на список предупреждений, а не вычитывает комментарии. Сборка модуля их
+    // поднимает — пусть и одиночный предпросмотр делает то же.
+    for (const note of ir.notes ?? []) warnings.push(`«${locLabel(entity.name, entity.id)}»: ${note}`);
     const result = emitter(ir, catalog, moduleName, warnings);
     // Правка игровой записи должна менять только то, что человек тронул: рецепт
     // подставляет свои значения по умолчанию, и без этой чистки правка Хоггера

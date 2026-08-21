@@ -7,7 +7,9 @@ SPELL_SNAP_RESTORE_POWER
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Мгновенно восстанавливает $s1 ед. маны.")
-    .AuraDescription.ruRU.set("Мгновенно восстанавливает $s1 ед. маны.");
+    .AuraDescription.ruRU.set("Мгновенно восстанавливает $s1 ед. маны.")
+    .Description.enGB.set("Instantly restores $s1 mana.")
+    .AuraDescription.enGB.set("Instantly restores $s1 mana.");
 
 SPELL_SNAP_RESTORE_POWER.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_RESTORE_POWER.CastTime.setSimple(0);

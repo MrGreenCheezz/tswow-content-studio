@@ -82,8 +82,13 @@ export function characterTextures(look, bakeName = "") {
         ? `Textures\\BakedNpcTextures\\${bakeName}`
         : layer(race, sex, SECTION.skin, 0, Number(look.skin) || 0)[0];
     // Волосы — отдельная текстура модели, а не часть развёртки тела.
-    const hair = layer(race, sex, SECTION.hair, Number(look.hair) || 0, Number(look.hairColor) || 0)[0];
-    return { body, hair };
+    const hairLayers = layer(race, sex, SECTION.hair, Number(look.hair) || 0, Number(look.hairColor) || 0);
+    // Строка слоя волос несёт три файла, и «волосы» — не всегда первый.
+    // У человека первый файл меняется вместе с цветом (Hair03_00 → Hair03_01),
+    // а у таурена он один и тот же на все цвета (TaurenMaleFaceLower04_18) —
+    // цвет гривы лежит во втором и третьем (ScalpLowerHair00_00 → _01).
+    // Поэтому отдаём все три: кто рисует модель, тот и выбирает нужный слот.
+    return { body, hair: hairLayers[0], scalpLower: hairLayers[1], scalpUpper: hairLayers[2] };
 }
 
 /** Сбросить справочники (смена датасета). */

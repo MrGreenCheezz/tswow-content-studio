@@ -8,8 +8,8 @@ SPELL_SNAP_BUFF_STAT
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Увеличивает силу на $s1 на $d.")
     .AuraDescription.ruRU.set("Увеличивает силу на $s1 на $d.")
-    .Description.enGB.set("Increases a stat by $s1 for $d.")
-    .AuraDescription.enGB.set("Increases a stat by $s1 for $d.");
+    .Description.enGB.set("Increases Strength by $s1 for $d.")
+    .AuraDescription.enGB.set("Increases Strength by $s1 for $d.");
 
 SPELL_SNAP_BUFF_STAT.SchoolMask.set(["HOLY"]);
 SPELL_SNAP_BUFF_STAT.CastTime.setSimple(0);

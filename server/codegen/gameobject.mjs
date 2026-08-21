@@ -2,7 +2,7 @@
 
 import { constantName, quote } from "../../shared/model.mjs";
 import { entryExpression, hasId, idOf, locAssign, locLabel, modifyBanner, Writer } from "./emit.mjs";
-import { lootCall } from "./world.mjs";
+import { lootCall, lootWarnings } from "./world.mjs";
 
 export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
@@ -37,6 +37,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line(`${variable}.IsConsumable.set(${ir.chest.consumable ? 1 : 0});`);
     }
 
+    lootWarnings(ir.loot, locLabel(ir.name, ir.id), warnings);
     if (ir.loot?.length) {
         writer.blank();
         writer.line("// Содержимое: собственная таблица добычи этого объекта.");

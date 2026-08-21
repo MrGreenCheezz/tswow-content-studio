@@ -19,5 +19,5 @@ NPC_SNAP_TALKER.UnitFlags.add(["IMMUNE_TO_PC", "IMMUNE_TO_NPC"]);
 
 // Диалог: собственное меню с постоянным номером в модуле
 NPC_SNAP_TALKER.Gossip.modNewStatic(MODULE, "snap-talker-gossip", (gossip) => {
-    gossip.Text.add({ ruRU: "Приветствую, путник.", enGB: "Приветствую, путник." });
+    gossip.Text.add({ ruRU: "Приветствую, путник.", enGB: "Greetings, traveller." });
 });

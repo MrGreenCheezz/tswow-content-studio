@@ -57,7 +57,11 @@ function normalize(rows) {
             index,
             item: row?.item,
             key: lootItemKey(row?.item),
-            chance: numberOr(row?.chance, 0),
+            // Сто, а не ноль. Столько же подставляют форма («+ Строка добычи»)
+            // и генератор кода, а прогон, который расходится с напечатанным
+            // кодом, хуже, чем отсутствие прогона: строка без шанса
+            // симулировалась как «не выпадет никогда» и печаталась как «всегда».
+            chance: numberOr(row?.chance, 100),
             min,
             max,
             group: Math.max(0, Math.trunc(numberOr(row?.group, 0))),

@@ -3,6 +3,7 @@
 import { constantName, quote } from "../../shared/model.mjs";
 import { entryExpression, hasId, hasLoc, idOf, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
 import { LOCALES, normalizeLoc } from "../../shared/locales.mjs";
+import { checkLoot } from "../../shared/loot-sim.mjs";
 
 /**
  * Подпись распорядителя полётов на языках, где известно принятое в игре звание.
@@ -23,11 +24,59 @@ function flightMasterSubname(name) {
 
 const pos = (point) => `{ map: ${point.map}, x: ${point.x}, y: ${point.y}, z: ${point.z}, o: ${point.o ?? 0} }`;
 
+/**
+ * Пустое поле — это не ноль: у шанса и количества свои значения по умолчанию.
+ * Такая же мерка стоит в симуляторе добычи (shared/loot-sim.mjs): прогон и
+ * напечатанный код обязаны считать одну и ту же строку одинаково.
+ */
+function numberOr(value, fallback) {
+    if (value === undefined || value === null || value === "") return fallback;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Числа строки добычи. Строка приходит не только из формы: её мог написать
+ * прежний выпуск студии или человек руками в content/*.json, и полей там может
+ * не быть вовсе. Сырое поле означало бы `addItem(123, undefined, undefined,
+ * undefined)` — а это уже не кривая добыча, а падение tsc на сборке модуля.
+ *
+ * Значения по умолчанию — те же, что подставляет форма: шанс 100 %, одна штука,
+ * без группы. Количество округляется до целого (дробных штук в игре не бывает),
+ * «до» по умолчанию равно «от» — иначе строка с одним заполненным «от» тихо
+ * превратилась бы в «от трёх до одной».
+ */
+function lootNumbers(row) {
+    const min = Math.max(0, Math.round(numberOr(row?.min, 1)));
+    return {
+        chance: numberOr(row?.chance, 100),
+        min,
+        max: Math.max(0, Math.round(numberOr(row?.max, min))),
+        group: Math.max(0, Math.trunc(numberOr(row?.group, 0))),
+    };
+}
+
 /** Строки добычи с поддержкой групп («выпадает один из»). */
 export function lootCall(row, ctx) {
-    const args = [idOf(row.item, ctx), row.chance, row.min, row.max];
-    if (row.group > 0) args.push("false", row.group);
+    const { chance, min, max, group } = lootNumbers(row);
+    const args = [idOf(row?.item, ctx), chance, min, max];
+    if (group > 0) args.push("false", group);
     return `addItem(${args.join(", ")})`;
+}
+
+/**
+ * Придирки к таблице добычи — ровно те, что висят под таблицей в форме
+ * (checkLoot из shared/loot-sim.mjs). Собранный модуль их прежде не показывал:
+ * недостижимая строка, строка без предмета и «от» больше «до» компилируются
+ * прекрасно, а добыча получается не та, и без открытия формы это не видно.
+ *
+ * @param {string} table название таблицы: у существа их три (труп, шкура,
+ *   карманы), и без него непонятно, к какой из них придирка.
+ */
+export function lootWarnings(rows, label, warnings, table = "") {
+    for (const problem of checkLoot(rows)) {
+        warnings.push(table ? `«${label}», таблица «${table}»: ${problem.text}` : `«${label}», таблица добычи: ${problem.text}`);
+    }
 }
 
 export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
@@ -78,6 +127,7 @@ export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
             writer.banner(label, ir.comment);
             if (!ir.area) warnings.push(`«${label}»: не выбрана зона — добыча рыбалки не привязана.`);
             if (ir.loot.length === 0) warnings.push(`«${label}»: список улова пуст.`);
+            lootWarnings(ir.loot, label, warnings);
             writer.line(`// Таблица рыбалки зоны ${ir.area}: номер таблицы = номер зоны (AreaTable)`);
             writer.line(`export const ${variable} = std.Loot.Fishing.load(${ir.area});`);
             if (ir.replace) {

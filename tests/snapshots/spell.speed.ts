@@ -7,7 +7,9 @@ SPELL_SNAP_SPEED
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Увеличивает скорость передвижения на 40% на $d.")
-    .AuraDescription.ruRU.set("Увеличивает скорость передвижения на 40% на $d.");
+    .AuraDescription.ruRU.set("Увеличивает скорость передвижения на 40% на $d.")
+    .Description.enGB.set("Increases movement speed by 40% for $d.")
+    .AuraDescription.enGB.set("Increases movement speed by 40% for $d.");
 
 SPELL_SNAP_SPEED.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_SPEED.CastTime.setSimple(0);

@@ -7,7 +7,9 @@ SPELL_SNAP_WEAPON_STRIKE
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Наносит 120% урона от оружия.")
-    .AuraDescription.ruRU.set("Наносит 120% урона от оружия.");
+    .AuraDescription.ruRU.set("Наносит 120% урона от оружия.")
+    .Description.enGB.set("Deals 120% weapon damage.")
+    .AuraDescription.enGB.set("Deals 120% weapon damage.");
 
 SPELL_SNAP_WEAPON_STRIKE.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_WEAPON_STRIKE.CastTime.setSimple(0);

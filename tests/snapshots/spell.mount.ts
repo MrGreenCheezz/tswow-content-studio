@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: ездовое животное
+// Не заполнено обязательное поле «Модель транспорта (существо)» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_MOUNT = std.Spells.create(MODULE, "snap-mount", 458);
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_MOUNT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Призывает ездовое животное. Скорость передвижения увеличена на 60%.")
-    .AuraDescription.ruRU.set("Призывает ездовое животное. Скорость передвижения увеличена на 60%.");
+    .AuraDescription.ruRU.set("Призывает ездовое животное. Скорость передвижения увеличена на 60%.")
+    .Description.enGB.set("Summons a rideable mount. Movement speed is increased by 60%.")
+    .AuraDescription.enGB.set("Summons a rideable mount. Movement speed is increased by 60%.");
 
 SPELL_SNAP_MOUNT.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_MOUNT.CastTime.setSimple(3000);

@@ -7,7 +7,9 @@ SPELL_SNAP_TAUNT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Провоцирует цель атаковать вас.")
-    .AuraDescription.ruRU.set("Провоцирует цель атаковать вас.");
+    .AuraDescription.ruRU.set("Провоцирует цель атаковать вас.")
+    .Description.enGB.set("Taunts the target to attack you.")
+    .AuraDescription.enGB.set("Taunts the target to attack you.");
 
 SPELL_SNAP_TAUNT.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_TAUNT.CastTime.setSimple(0);

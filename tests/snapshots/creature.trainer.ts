@@ -19,5 +19,5 @@ NPC_SNAP_TRAINER.UnitFlags.add(["IMMUNE_TO_PC", "IMMUNE_TO_NPC"]);
 
 // Обучение: собственный список тренера
 NPC_SNAP_TRAINER.Trainer.modRefCopy((trainer) => {
-    trainer.Greeting.set({ ruRU: "Чему тебя научить?", enGB: "Чему тебя научить?" });
+    trainer.Greeting.set({ ruRU: "Чему тебя научить?", enGB: "What can I teach you?" });
 });

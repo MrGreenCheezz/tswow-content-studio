@@ -1,5 +1,6 @@
 // ── Снимок ────────────────────────────────────────────────────────────────────
 // Рецепт: создание предмета
+// Не заполнено обязательное поле «Какой предмет создать» — без него запись создастся, но работать не будет.
 export const SPELL_SNAP_CREATE_ITEM = std.Spells.create(MODULE, "snap-create-item", 587);
 
 // Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.
@@ -7,7 +8,9 @@ SPELL_SNAP_CREATE_ITEM
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Создаёт 1 шт. предмета.")
-    .AuraDescription.ruRU.set("Создаёт 1 шт. предмета.");
+    .AuraDescription.ruRU.set("Создаёт 1 шт. предмета.")
+    .Description.enGB.set("Creates 1 item.")
+    .AuraDescription.enGB.set("Creates 1 item.");
 
 SPELL_SNAP_CREATE_ITEM.SchoolMask.set(["ARCANE"]);
 SPELL_SNAP_CREATE_ITEM.CastTime.setSimple(3000);

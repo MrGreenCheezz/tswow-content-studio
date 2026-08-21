@@ -7,7 +7,9 @@ SPELL_SNAP_IMMUNITY
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Даёт полную защиту от светлой магии на $d.")
-    .AuraDescription.ruRU.set("Даёт полную защиту от светлой магии на $d.");
+    .AuraDescription.ruRU.set("Даёт полную защиту от светлой магии на $d.")
+    .Description.enGB.set("Grants complete immunity to holy damage for $d.")
+    .AuraDescription.enGB.set("Grants complete immunity to holy damage for $d.");
 
 SPELL_SNAP_IMMUNITY.SchoolMask.set(["HOLY"]);
 SPELL_SNAP_IMMUNITY.CastTime.setSimple(0);

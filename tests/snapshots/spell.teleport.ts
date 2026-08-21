@@ -7,7 +7,9 @@ SPELL_SNAP_TELEPORT
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Переносит вас в другое место.")
-    .AuraDescription.ruRU.set("Переносит вас в другое место.");
+    .AuraDescription.ruRU.set("Переносит вас в другое место.")
+    .Description.enGB.set("Teleports you to another location.")
+    .AuraDescription.enGB.set("Teleports you to another location.");
 
 SPELL_SNAP_TELEPORT.SchoolMask.set(["ARCANE"]);
 SPELL_SNAP_TELEPORT.CastTime.setSimple(10000);

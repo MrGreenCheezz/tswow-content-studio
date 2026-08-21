@@ -7,7 +7,9 @@ SPELL_SNAP_STEALTH
     .Name.ruRU.set("Снимок")
     .Name.enGB.set("Snapshot")
     .Description.ruRU.set("Позволяет незаметно передвигаться. Любое действие снимает эффект.")
-    .AuraDescription.ruRU.set("Позволяет незаметно передвигаться. Любое действие снимает эффект.");
+    .AuraDescription.ruRU.set("Позволяет незаметно передвигаться. Любое действие снимает эффект.")
+    .Description.enGB.set("Allows you to move about unseen. Any action cancels the effect.")
+    .AuraDescription.enGB.set("Allows you to move about unseen. Any action cancels the effect.");
 
 SPELL_SNAP_STEALTH.SchoolMask.set(["PHYSICAL"]);
 SPELL_SNAP_STEALTH.CastTime.setSimple(0);

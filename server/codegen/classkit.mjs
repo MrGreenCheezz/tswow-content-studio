@@ -2,7 +2,7 @@
 
 import { constantName, quote } from "../../shared/model.mjs";
 import { hasId, hasLoc, idOf, locAssign, locLabel, locLiteral, Writer } from "./emit.mjs";
-import { lootCall } from "./world.mjs";
+import { lootCall, lootWarnings } from "./world.mjs";
 import { talentProblems } from "../../shared/talents.mjs";
 import { classTalentTabs } from "../talenttabs.mjs";
 import { statText } from "../../shared/stat-labels.mjs";
@@ -116,6 +116,7 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
             locAssign(writer, `${variable}.Name`, ir.name);
             if (ir.display > 0) writer.line(`${variable}.Display.set(${ir.display});`);
             else warnings.push(`«${label}»: не выбран внешний вид — узел будет невидим.`);
+            lootWarnings(ir.loot, label, warnings);
             if (ir.loot.length) {
                 writer.line(`${variable}.Loot.modRefCopy((loot) => {`);
                 for (const row of ir.loot) writer.line(`    loot.${lootCall(row, ctx)};`);
