@@ -92,5 +92,18 @@ export const api = {
     // Что студия делает прямо сейчас: распаковка карт, разбор моделей, индекс дампа.
     jobs: () => request("GET", "/api/jobs"),
     cancelJob: (key) => request("POST", "/api/jobs/cancel", { key }),
+    // Кривые баланса: эталон характеристик из DBC и норма существа по уровню.
+    curveItem: (level, quality) => request("GET", `/api/curves/item?level=${Number(level) || 0}&quality=${encodeURIComponent(quality ?? "")}`),
+    curveCreature: (level) => request("GET", `/api/curves/creature?level=${Number(level) || 0}`),
+    // Визуал заклинания выбирается «как у такого-то» — образцом служит существующее заклинание.
+    searchSpellVisuals: (query, limit = 40, offset = 0) =>
+        request("GET", `/api/search/spell-visuals?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
+    searchSounds: (query, limit = 40, offset = 0) =>
+        request("GET", `/api/search/sounds?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
+    // Примерочная: список рас и модель персонажа выбранной внешности.
+    characterRaces: () => request("GET", "/api/character/races"),
+    characterMesh: ({ race, sex, skin = 0, hair = 0, hairColor = 0 }) =>
+        request("GET", `/api/character/mesh?race=${Number(race) || 0}&sex=${Number(sex) || 0}&skin=${Number(skin) || 0}&hair=${Number(hair) || 0}&hairColor=${Number(hairColor) || 0}`),
+    armorComponents: (displayId) => request("GET", `/api/character/armor/${Number(displayId) || 0}`),
     generated: (module, file) => request("GET", `/api/modules/${encodeURIComponent(module)}/generated?file=${encodeURIComponent(file)}`),
 };

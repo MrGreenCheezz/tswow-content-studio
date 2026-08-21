@@ -3913,5 +3913,17 @@
  "Проверить ссылки не удалось: {1}": "Could not check references: {1}",
  "Ссылки обнулены в записях: {1}": "References cleared in records: {1}",
  "Удалить и обнулить ссылки": "Delete and clear references",
- "Что ссылается на «{1}» — щёлкните, чтобы открыть:": "What points at “{1}” — click to open:"
+ "Что ссылается на «{1}» — щёлкните, чтобы открыть:": "What points at “{1}” — click to open:",
+ "Заметно выше игрового эталона для этого уровня и качества. Так тоже можно, но игроки почувствуют разницу с обычными вещами.": "Noticeably above the game's own benchmark for this level and quality. That is allowed, but players will feel the difference from ordinary gear.",
+ "Сверка с игрой": "Compare with the game",
+ "Справочно: какими бывают существа этого уровня в самой игре.": "For reference: what creatures of this level are like in the game itself.",
+ "Сумма характеристик {1} при игровом эталоне {2} — это {3}%": "Stats add up to {1} against the game's benchmark of {2} — that is {3}%",
+ "У игровых существ {1} уровня обычно {2}–{3} здоровья (в середине {4}) и {5}–{6} урона. Выборка: {7}.": "Game creatures of level {1} usually have {2}–{3} health (median {4}) and {5}–{6} damage. Sample: {7}.",
+ "👤 Примерить на персонаже": "👤 Try on a character",
+ "Женщина": "Female",
+ "Мужчина": "Male",
+ "Примерочная": "Fitting room",
+ "Модель персонажа не разобралась.": "The character model could not be parsed.",
+ "Список рас недоступен — проверьте, что выбран датасет с DBC.": "The race list is unavailable — check that a dataset with DBCs is selected.",
+ "Модель персонажа выбранной расы и пола. Броня в игре рисуется кусками текстуры прямо на теле, поэтому отдельной модели у неё нет.": "The character model for the chosen race and sex. In game, armor is painted onto the body as texture pieces, so it has no model of its own."
 }

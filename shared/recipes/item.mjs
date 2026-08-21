@@ -158,6 +158,9 @@ const equipFields = (defaults = {}) => [
     { name: "requiredLevel", label: "Требуемый уровень персонажа", type: "number", default: defaults.requiredLevel ?? 15, min: 0, max: 80 },
     { name: "bonding", label: "Привязка", type: "select", options: BONDING_OPTIONS, default: defaults.bonding ?? "BINDS_ON_EQUIP" },
     { name: "durability", label: "Прочность", type: "number", default: defaults.durability ?? 60, min: 0 },
+    // Поле ничего не хранит: показывает модель персонажа, чтобы внешний вид
+    // выбирался глазами, а не номером вслепую. В код не попадает.
+    { name: "dressUp", label: "Примерочная", type: "dressUp", default: "" },
     { name: "stats", label: "Характеристики", type: "statList", default: [] },
     { name: "spells", label: "Заклинания предмета", type: "itemSpells", default: [] },
     { name: "sockets", label: "Сокеты для камней", type: "sockets", default: [] },

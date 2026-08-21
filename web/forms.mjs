@@ -11,6 +11,8 @@ import { h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
 import { renderTalentGrid } from "./talents.mjs";
 import { t } from "/shared/i18n.mjs";
+import { creatureNormBlock, itemBudgetBlock } from "./curves.mjs";
+import { dressUpBlock } from "./dressup.mjs";
 import { entityLabel, formLocales } from "./locale.mjs";
 import { labelOf as localeLabel } from "/shared/locales.mjs";
 
@@ -867,8 +869,22 @@ export function renderField(field, values, onChange, ctx) {
         case "behaviors":
             return renderBehaviors(field, values, onChange, ctx);
 
-        case "statList":
-            return renderStatList(field, values, onChange, ctx);
+        case "statList": {
+            const node = renderStatList(field, values, onChange, ctx);
+            // Эталон из игры — прямо под списком: смысл в том, чтобы он попался
+            // на глаза во время правки, а не лежал в отдельном окне.
+            node.append(itemBudgetBlock(values));
+            return node;
+        }
+
+        // Поле без данных: модель персонажа выбранной расы и пола.
+        case "dressUp":
+            return dressUpBlock();
+
+        // Поле без данных: показывает, сколько здоровья и урона у игровых существ
+        // этого уровня. В форме стоит рядом с уровнем, поэтому и объявлено рецептом.
+        case "creatureNorm":
+            return withHint(field, creatureNormBlock(values));
 
         case "itemSpells":
             return renderItemSpells(field, values, onChange, ctx);

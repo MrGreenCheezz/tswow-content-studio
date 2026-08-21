@@ -88,6 +88,9 @@ const combatFields = (defaults = {}) => [
     { name: "goldMin", label: "Денег с трупа (медь), от", type: "number", default: 0, min: 0 },
     { name: "goldMax", label: "Денег с трупа (медь), до", type: "number", default: 0, min: 0 },
     { name: "movement", label: "Поведение", type: "select", options: MOVEMENT_TYPES, default: defaults.movement ?? "IDLE" },
+    // Поле ничего не хранит: это сверка с игрой, чтобы уровень и множители
+    // задавались не вслепую. Своих данных у него нет, в код оно не попадает.
+    { name: "balance", label: "Сверка с игрой", type: "creatureNorm", default: "", hint: "Справочно: какими бывают существа этого уровня в самой игре." },
     { name: "spawns", label: "Точки появления в мире", type: "spawns", default: [] },
     { name: "gameEvent", label: "Появляется только во время события", type: "localOrNumber", localKind: "world", localRecipe: "game-event", default: 0, hint: "Игровое событие из раздела «Мир и события» (или номер существующего game_event). Пусто — стоит всегда." },
     { name: "patrolPace", label: "Патруль: как двигается", type: "select", default: "WALK", options: [
