@@ -3,10 +3,11 @@
 import { api } from "./api.mjs";
 import { BEHAVIOR_ACTIONS, BEHAVIOR_EVENTS, BEHAVIOR_TARGETS } from "/shared/behaviors.mjs";
 import { CRITERIA_TYPES } from "/shared/recipes/achievement.mjs";
+import { checkLoot, simulateLoot } from "/shared/loot-sim.mjs";
 import { fieldMeta, helpFor } from "/shared/effect-help.mjs";
 import { iconShortName, iconUrl, pickCatalogEntry, pickDatabaseEntry, pickIcon, pickSpell, refBadge } from "./pickers.mjs";
 import { STAT_LIST, SPELL_TRIGGERS } from "/shared/recipes/item.mjs";
-import { h, mount, plain } from "./ui.mjs";
+import { h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
 import { renderTalentGrid } from "./talents.mjs";
 import { t } from "/shared/i18n.mjs";
@@ -444,8 +445,8 @@ export function renderField(field, values, onChange, ctx) {
                 ],
             });
 
-        case "lootList":
-            return renderRowList(field, values, onChange, {
+        case "lootList": {
+            const node = renderRowList(field, values, onChange, {
                 addLabel: "+ Строка добычи",
                 create: () => ({ item: 0, chance: 100, min: 1, max: 1, group: 0 }),
                 columns: [
@@ -457,6 +458,163 @@ export function renderField(field, values, onChange, ctx) {
                 ],
                 hint: "Группа: строки с одинаковым номером группы (больше 0) — «выпадет только один из них»; шансы внутри группы в сумме не больше 100. Группа 0 — независимый бросок.",
             });
+
+            // Проценты в таблице обманчивы: группы и разброс количества на глаз не
+            // складываются. Поэтому под таблицей — постоянные предупреждения, а рядом
+            // с «+ Строка добычи» — прогон, показывающий итог как есть.
+
+            /** Узел SVG: h() делает элементы HTML, диаграмме нужно другое пространство имён. */
+            function svgNode(tag, attributes = {}, ...children) {
+                const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+                for (const [key, value] of Object.entries(attributes)) {
+                    if (value === undefined || value === null || value === false) continue;
+                    element.setAttribute(key, String(value));
+                }
+                for (const child of children.flat(4)) {
+                    if (child === undefined || child === null || child === false) continue;
+                    element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+                }
+                return element;
+            }
+
+            /** Короткая подпись под столбиком: полное имя всё равно приедет в таблицу через refBadge. */
+            function shortLabel(item) {
+                const text = item && typeof item === "object" && item.local ? `★${item.id}` : `#${Number(item) || 0}`;
+                return text.length > 13 ? `${text.slice(0, 12)}…` : text;
+            }
+
+            /**
+             * Столбиковая диаграмма долей выпадения. Инлайновый SVG: студия живёт без
+             * зависимостей, а на шесть примитивов библиотека и не нужна.
+             */
+            function lootChart(result) {
+                const width = 640;
+                const height = 210;
+                const padTop = 20;
+                const padBottom = 46;
+                const plot = height - padTop - padBottom;
+                const base = padTop + plot;
+                const best = Math.max(1, ...result.rows.map((entry) => entry.rate));
+                const step = width / result.rows.length;
+                const barWidth = Math.max(6, Math.min(72, step * 0.6));
+                // Размер задаём стилем, а пропорции — viewBox: так диаграмма тянется
+                // по ширине окна и не требует пересчёта координат.
+                const chart = svgNode("svg", { viewBox: `0 0 ${width} ${height}`, style: "display: block; width: 100%; height: auto" });
+                chart.append(svgNode("line", { x1: 0, y1: base + 0.5, x2: width, y2: base + 0.5, style: "stroke: var(--line-strong)" }));
+                result.rows.forEach((entry, index) => {
+                    const center = step * (index + 0.5);
+                    // Нулевой столбик всё равно рисуем полоской: «не выпало ни разу» — тоже результат.
+                    const bar = Math.max(1, Math.round((entry.rate / best) * plot));
+                    chart.append(
+                        svgNode(
+                            "rect",
+                            { x: center - barWidth / 2, y: base - bar, width: barWidth, height: bar, rx: 3, style: entry.drops ? "fill: var(--accent); opacity: .85" : "fill: var(--muted); opacity: .35" },
+                            svgNode("title", {}, `${shortLabel(entry.item)} — ${entry.rate}%`),
+                        ),
+                    );
+                    chart.append(svgNode("text", { x: center, y: base - bar - 6, "text-anchor": "middle", "font-size": "11", style: "fill: var(--accent-2)" }, `${entry.rate}%`));
+                    chart.append(svgNode("text", { x: center, y: base + 16, "text-anchor": "middle", "font-size": "10", style: "fill: var(--muted)" }, shortLabel(entry.item)));
+                    chart.append(svgNode("text", { x: center, y: base + 30, "text-anchor": "middle", "font-size": "10", style: "fill: var(--muted)" }, `×${entry.avgCount}`));
+                });
+                return chart;
+            }
+
+            function lootTable(result) {
+                return h(
+                    "table",
+                    { class: "list-table" },
+                    h("thead", {}, h("tr", {}, h("th", {}, "Предмет"), h("th", {}, "Выпало раз"), h("th", {}, "Доля"), h("th", {}, "Среднее количество"), h("th", {}, "Убийств на штуку"))),
+                    h(
+                        "tbody",
+                        {},
+                        ...result.rows.map((entry) =>
+                            h(
+                                "tr",
+                                {},
+                                h("td", {}, refBadge("item", entry.item)),
+                                h("td", {}, String(entry.drops)),
+                                h("td", {}, `${entry.rate}%`),
+                                h("td", {}, String(entry.avgCount)),
+                                h("td", {}, entry.killsPer === null ? "—" : String(entry.killsPer)),
+                            ),
+                        ),
+                    ),
+                );
+            }
+
+            function lootReport(result) {
+                const complaints = result.warnings.map((warning) => h("div", { class: "banner warn small" }, warning.text));
+                // Предупреждения показываем и когда прогонять нечего: обычно как раз они
+                // и объясняют, почему таблица пуста.
+                if (result.rows.length === 0) return h("div", {}, ...complaints, h("div", { class: "banner warn small" }, "Прогонять нечего: ни в одной строке не выбран предмет."));
+                return h(
+                    "div",
+                    {},
+                    ...complaints,
+                    lootChart(result),
+                    lootTable(result),
+                    h("div", { class: "hint" }, `Прогон ${result.runs} убийств, из них без добычи: ${result.emptyRuns}. Числа повторяемы: одна и та же таблица всегда даёт один и тот же прогон.`),
+                    result.rarest
+                        ? h(
+                              "div",
+                              { class: "banner small", style: { marginTop: "10px" } },
+                              h("span", { class: "muted" }, "Самый редкий предмет"),
+                              ": ",
+                              refBadge("item", result.rarest.item),
+                              ", ",
+                              `в среднем ${result.rarest.killsPer} убийств на одну штуку`,
+                          )
+                        : null,
+                );
+            }
+
+            async function runLootSimulation() {
+                let seed = 1;
+                const box = h("div", {});
+                const draw = () => mount(box, lootReport(simulateLoot(values[field.name], { runs: 1000, seed })));
+                draw();
+                await modal({
+                    title: "Прогон 1000 убийств",
+                    width: "760px",
+                    body: () => box,
+                    footer: () => [
+                        h(
+                            "button",
+                            {
+                                class: "btn small",
+                                title: "Тот же расклад, другая случайность — видно, насколько итог гуляет",
+                                onClick: () => {
+                                    seed += 1;
+                                    draw();
+                                },
+                            },
+                            "Прогнать ещё раз",
+                        ),
+                    ],
+                });
+            }
+
+            const problems = h("div", {});
+            const showProblems = () => mount(problems, ...checkLoot(values[field.name]).map((warning) => h("div", { class: "banner warn small" }, warning.text)));
+            showProblems();
+            // Числа правятся без перерисовки формы (onChange там «тихий»), поэтому
+            // ловим события всплытием — так предупреждения обновляются прямо при вводе.
+            node.addEventListener("input", showProblems);
+            node.addEventListener("change", showProblems);
+
+            const addButton = node.lastElementChild;
+            addButton.remove();
+            node.append(
+                problems,
+                h(
+                    "div",
+                    { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                    addButton,
+                    h("button", { class: "btn small", title: "Показать, что реально выпадет по этой таблице", onClick: runLootSimulation }, "🎲 Прогнать 1000 убийств"),
+                ),
+            );
+            return node;
+        }
 
         case "vendorGoods":
             return renderRowList(field, values, onChange, {

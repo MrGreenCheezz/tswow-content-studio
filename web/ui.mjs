@@ -172,17 +172,33 @@ export function modal({ title, body, footer, width }) {
     });
 }
 
-/** Подтверждение действия. */
-export async function confirmDialog(title, text, okLabel = "Да") {
+/**
+ * Диалог с несколькими исходами. Возвращает ключ нажатой кнопки или «cancel»
+ * (крестик, Escape, щелчок мимо окна).
+ *
+ * Нужен там, где «да/нет» не хватает: уходя с несохранённой записи, человек
+ * выбирает из трёх — сохранить, отбросить, остаться. Свести это к двум кнопкам
+ * значило бы отобрать один из вариантов.
+ *
+ * @param {string|Node} text текст или готовый узел (для списков и ссылок)
+ * @param {Array<{key: string, label: string, kind?: string}>} buttons kind — класс кнопки: primary, danger
+ */
+export async function choiceDialog(title, text, buttons) {
     const result = await modal({
         title,
         body: () => h("div", {}, text),
         footer: (close) => [
-            h("button", { class: "btn", onClick: () => close(false) }, "Отмена"),
-            h("button", { class: "btn primary", onClick: () => close(true) }, okLabel),
+            h("button", { class: "btn", onClick: () => close("cancel") }, "Отмена"),
+            ...buttons.map((button) =>
+                h("button", { class: `btn ${button.kind ?? ""}`.trim(), onClick: () => close(button.key) }, button.label)),
         ],
     });
-    return result === true;
+    return typeof result === "string" ? result : "cancel";
+}
+
+/** Подтверждение действия — частный случай choiceDialog с одной кнопкой. */
+export async function confirmDialog(title, text, okLabel = "Да") {
+    return (await choiceDialog(title, text, [{ key: "ok", label: okLabel, kind: "primary" }])) === "ok";
 }
 
 /** Ленивый ввод с задержкой — для поиска. */

@@ -10,7 +10,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const STUDIO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CONFIG_FILE = join(STUDIO_ROOT, "studio.config.json");
+/**
+ * Файл настроек. STUDIO_CONFIG подменяет его целиком — это нужно тестам: они
+ * поднимают «инсталяцию» во временной папке и не должны трогать настоящую.
+ */
+const CONFIG_FILE = process.env.STUDIO_CONFIG ? resolve(process.env.STUDIO_CONFIG) : join(STUDIO_ROOT, "studio.config.json");
 
 const DEFAULTS = {
     /** Корень инсталяции tswow (папка, где лежат bin/ и modules/). */

@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
+import { pathToFileURL } from "node:url";
 import { currentDataset, listDatasets, loadConfig, looksLikeInstall, saveConfig, STUDIO_ROOT } from "./config.mjs";
 import { buildEntityCatalog, resetEntityCatalog } from "./catalog/entities.mjs";
 import { buildCatalog, resetCatalog } from "./catalog/index.mjs";
@@ -24,6 +25,7 @@ import { importEntity } from "./importer.mjs";
 import { importList } from "./importlists.mjs";
 import { KITS, kitById } from "../shared/kits.mjs";
 import { checkReferences, lookup, lookupMany, resetLookups } from "./lookup.mjs";
+import { dependentsOf, stripRefs } from "./refs.mjs";
 import {
     adoptModule,
     applyKit,
@@ -621,17 +623,53 @@ const ROUTES = [
         },
     },
     {
+        // Кто ссылается на запись. Спрашивается перед удалением, а не после сборки.
+        method: "GET",
+        path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)\/dependents$/,
+        handle: (match) => ({
+            dependents: dependentsOf(decodeURIComponent(match[1]), decodeURIComponent(match[2]), decodeURIComponent(match[3])),
+        }),
+    },
+    {
         method: "DELETE",
         path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)$/,
-        handle: (match) => {
+        handle: (match, _request, url) => {
             const moduleName = decodeURIComponent(match[1]);
             const kind = decodeURIComponent(match[2]);
             const id = decodeURIComponent(match[3]);
+
+            // Раньше удаление было просто стиранием файла: квест продолжал ссылаться
+            // на исчезнувшее существо, и узнать об этом можно было только на проверке
+            // компиляции или уже в игре. Теперь без явного согласия так нельзя.
+            const dependents = dependentsOf(moduleName, kind, id);
+            if (dependents.length > 0 && url.searchParams.get("force") !== "1") {
+                const error = new Error(t("На эту запись ссылаются другие записи модуля: {1}", { 1: dependents.length }));
+                error.status = 409;
+                error.details = { dependents };
+                throw error;
+            }
+
+            // Ссылки обнуляем через saveEntity: у каждой правки остаётся своя версия
+            // в истории, поэтому «удалил и передумал» откатывается как обычная правка.
+            const cleaned = [];
+            const targets = new Set(dependents.map((item) => `${item.kind}/${item.id}`));
+            for (const target of targets) {
+                const at = target.indexOf("/");
+                const dependentKind = target.slice(0, at);
+                const dependentId = target.slice(at + 1);
+                const entity = readEntity(moduleName, dependentKind, dependentId);
+                if (!entity) continue;
+                const { entity: stripped, replaced } = stripRefs(entity, kind, id);
+                if (!replaced) continue;
+                saveEntity(moduleName, stripped);
+                cleaned.push({ kind: dependentKind, id: dependentId, replaced });
+            }
+
             deleteEntity(moduleName, kind, id);
             // Файл логики удалённого экрана импортирует то, чего больше нет: отключаем его,
             // иначе следующая сборка аддона не компилируется.
             const archived = kind === "addon" ? archiveAddonLogic(moduleName, id) : "";
-            return archived ? { deleted: true, archived } : { deleted: true };
+            return { deleted: true, ...(archived ? { archived } : {}), ...(cleaned.length ? { cleaned } : {}) };
         },
     },
     {
@@ -851,7 +889,9 @@ async function handle(request, response) {
                 response.setHeader("connection", "close");
                 response.on("finish", () => request.socket?.destroy());
             }
-            sendJson(response, error.closeConnection ? 413 : 400, { error: error.message });
+            // Обработчик может уточнить ответ: свой код (409 «есть зависимые») и
+            // данные, без которых сообщение бесполезно (список этих зависимых).
+            sendJson(response, error.closeConnection ? 413 : (error.status ?? 400), { error: error.message, ...(error.details ?? {}) });
         }
         return;
     }
@@ -868,15 +908,24 @@ function openBrowser(address) {
     }
 }
 
-function start() {
-    const config = loadConfig();
-    const port = Number(process.env.PORT ?? config.port ?? 8787);
-    const server = createServer((request, response) => {
+/**
+ * Сервер студии сам по себе — без прослушивания порта и без вывода в консоль.
+ * Отдельно от start() ради тестов: они поднимают его на свободном порту и
+ * закрывают, а баннер и открытие браузера им только мешают.
+ */
+export function createStudioServer() {
+    return createServer((request, response) => {
         handle(request, response).catch((error) => {
             console.error(error);
             if (!response.headersSent) sendJson(response, 500, { error: error.message });
         });
     });
+}
+
+function start() {
+    const config = loadConfig();
+    const port = Number(process.env.PORT ?? config.port ?? 8787);
+    const server = createStudioServer();
 
     server.listen(port, "127.0.0.1", () => {
         const address = `http://localhost:${port}`;
@@ -918,4 +967,6 @@ function start() {
     });
 }
 
-start();
+// Запускаем только при прямом запуске файла: тесты импортируют main.mjs ради
+// createStudioServer(), и поднимать при этом настоящий сервер не нужно.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) start();

@@ -13,7 +13,14 @@ async function request(method, path, body) {
     } catch {
         throw new Error(`Сервер вернул неожиданный ответ: ${text.slice(0, 200)}`);
     }
-    if (!response.ok) throw new Error(payload.error ?? `Ошибка запроса (${response.status})`);
+    if (!response.ok) {
+        // Часть ошибок несут данные, без которых сообщение бесполезно: 409 на
+        // удалении отдаёт список зависимых записей. Пробрасываем их вместе с текстом.
+        const error = new Error(payload.error ?? `Ошибка запроса (${response.status})`);
+        error.status = response.status;
+        error.payload = payload;
+        throw error;
+    }
     return payload;
 }
 
@@ -74,8 +81,11 @@ export const api = {
     adoptModule: (name) => request("POST", `/api/modules/${encodeURIComponent(name)}/adopt`),
     entities: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities`),
     saveEntity: (module, entity) => request("PUT", `/api/modules/${encodeURIComponent(module)}/entities`, { entity }),
-    deleteEntity: (module, kind, id) =>
-        request("DELETE", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
+    dependents: (module, kind, id) =>
+        request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/dependents`),
+    // force — удалять вместе с обнулением ссылок в зависимых записях
+    deleteEntity: (module, kind, id, { force = false } = {}) =>
+        request("DELETE", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${force ? "?force=1" : ""}`),
     preview: (module, entity) => request("POST", `/api/modules/${encodeURIComponent(module)}/preview`, { entity }),
     generate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/generate`),
     validate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/validate`),

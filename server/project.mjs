@@ -387,6 +387,10 @@ export function copyEntity(moduleName, kind, id, targetModule, newId) {
 export function deleteEntity(moduleName, kind, id) {
     const file = join(kindDir(moduleName, kind), `${slugify(id)}.json`);
     if (existsSync(file)) rmSync(file);
+    // История удалённой записи сиротеет: восстанавливать её нечем, в списки она
+    // больше не попадёт, а место занимает. Раньше такие папки копились навсегда.
+    const history = historyDir(moduleName, kind, id);
+    if (existsSync(history)) rmSync(history, { recursive: true, force: true });
 }
 
 // ── Запись сгенерированного кода ────────────────────────────────────────────

@@ -9,7 +9,8 @@ import { iconShortName, iconUrl, pickDatabaseEntry, pickSpell, refBadge, setIcon
 import { KINDS, slugify } from "/shared/model.mjs";
 import { KIND_RECIPES, recipeDefaults } from "/shared/recipes/index.mjs";
 import { describeSpell, describeSpellEn } from "/shared/recipes/spell-describe.mjs";
-import { confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, remount, toast } from "./ui.mjs";
+import { choiceDialog, confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, remount, toast } from "./ui.mjs";
+import { clearLocal, loadLocal, savedAtLabel, saveLocal } from "./autosave.mjs";
 import { LANGUAGES, getLanguage, setLanguage, t } from "/shared/i18n.mjs";
 
 /**
@@ -63,6 +64,9 @@ const state = {
     showPreviewOnNarrow: false,
     spellNames: new Map(),
     search: "",
+    // Черновик из прошлой сессии, найденный в localStorage. Показывается баннером
+    // и никогда не подставляется молча — см. web/autosave.mjs.
+    pendingDraft: null,
 };
 
 const RECIPES = Object.fromEntries(Object.entries(KIND_RECIPES).map(([kind, value]) => [kind, value.recipes]));
@@ -100,12 +104,15 @@ async function boot() {
 }
 
 async function selectModule(name, { silent = false } = {}) {
+    if (!(await leaveDraft())) return;
     state.module = name;
     localStorage.setItem("studio.module", name);
     state.draft = null;
     state.savedId = "";
     state.validation = null;
     await reloadEntities();
+    // Осталось незавершённое с прошлого раза — предложим вернуться к нему.
+    state.pendingDraft = loadLocal(name);
     if (!silent) render();
 }
 
@@ -144,7 +151,7 @@ function render() {
                 "div",
                 { class: `workspace ${state.showPreviewOnNarrow ? "show-preview" : ""} ${state.draft?.kind === "addon" ? "designer-mode" : ""}` },
                 h("aside", { class: "sidebar" }, renderSidebar()),
-                h("main", { class: "editor-pane" }, renderEditor()),
+                h("main", { class: "editor-pane" }, restoreBanner(), renderEditor()),
                 h("section", { class: "preview-pane" }, renderPreview()),
             ),
         ),
@@ -440,7 +447,8 @@ function recipeLabel(entity) {
 
 // ── Редактор ────────────────────────────────────────────────────────────────
 
-function startNew(kind) {
+async function startNew(kind) {
+    if (!(await leaveDraft())) return;
     state.savedId = ""; // новая запись: на диске её ещё нет
     if (kind === "addon") {
         state.draft = { kind, id: "", name: { ru: "", en: "" }, params: { screen: defaultScreen("my-window"), slash: "", packets: { enabled: false, opcodeIn: 0, opcodeOut: 0 } }, enabled: true };
@@ -580,6 +588,7 @@ async function pickFromList(kind, title) {
 }
 
 async function importFromGame(kind) {
+    if (!(await leaveDraft())) return;
     // Рецепт крафта — это заклинание, поэтому у него свой, привычный выбор.
     const recipe = state.draft?.recipe ?? "";
     const asRecipe = kind === "profession" && recipe === "craft";
@@ -609,7 +618,97 @@ async function importFromGame(kind) {
     }
 }
 
-function openEntity(entity) {
+/**
+ * Подпись записи для сообщений человеку. Собрана в одно место намеренно: когда
+ * первичный язык контента перестанет быть русским, править придётся одну строку.
+ */
+function draftLabel(draft) {
+    return String(draft?.name?.ru || draft?.name?.en || draft?.id || "").trim() || t("без названия");
+}
+
+/**
+ * Отпустить текущий черновик перед переходом. false — человек решил остаться.
+ *
+ * До этого любой переход (щелчок по соседней записи, «Новое», смена модуля,
+ * «Из игры…», откат к версии) молча затирал несохранённое: единственный способ
+ * потерять час работы одним движением мыши.
+ */
+async function leaveDraft() {
+    if (!state.dirty || !state.draft) return true;
+    const answer = await choiceDialog(
+        "Есть несохранённые правки",
+        t("«{1}» изменена. Сохранить перед переходом?", { 1: draftLabel(state.draft) }),
+        [
+            { key: "save", label: "Сохранить", kind: "primary" },
+            { key: "drop", label: "Отбросить" },
+        ],
+    );
+    if (answer === "cancel") return false;
+    if (answer === "save") {
+        await saveDraft();
+        // Сохранение могло не пройти: нет названия, не выбран реестр, ошибка сервера.
+        // Тогда уходить нельзя — правки всё ещё только в форме.
+        return !state.dirty;
+    }
+    clearLocal(state.module);
+    state.dirty = false;
+    return true;
+}
+
+/**
+ * Баннер «остался несохранённый черновик». Именно баннер, а не автоподстановка:
+ * увидеть вместо ожидаемой записи вчерашнее состояние — худший вид сюрприза.
+ */
+function restoreBanner() {
+    const pending = state.pendingDraft;
+    if (!pending?.draft) return null;
+    return h(
+        "div",
+        { class: "banner warn", style: { display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" } },
+        h(
+            "span",
+            { class: "grow" },
+            t("Остался несохранённый черновик «{1}» от {2}", { 1: draftLabel(pending.draft), 2: savedAtLabel(pending.savedAt) }),
+        ),
+        h(
+            "button",
+            {
+                class: "btn small primary",
+                onClick: async () => {
+                    const draft = pending.draft;
+                    state.pendingDraft = null;
+                    if (!(await leaveDraft())) return;
+                    state.draft = draft;
+                    // Запись с таким идентификатором уже на диске — значит, это правка
+                    // существующей, а не новая: иначе сохранение создало бы копию.
+                    const exists = (state.entities[draft.kind] ?? []).some((entity) => entity.id === draft.id);
+                    state.savedId = exists ? draft.id : "";
+                    state.idTouched = true;
+                    state.dirty = true;
+                    state.validation = null;
+                    render();
+                    schedulePreview();
+                },
+            },
+            "Восстановить",
+        ),
+        h(
+            "button",
+            {
+                class: "btn small ghost",
+                onClick: () => {
+                    clearLocal(state.module);
+                    state.pendingDraft = null;
+                    render();
+                },
+            },
+            "Отбросить",
+        ),
+    );
+}
+
+async function openEntity(entity) {
+    if (!(await leaveDraft())) return;
     state.draft = JSON.parse(JSON.stringify(entity));
     state.draft.params = state.draft.params ?? {};
     state.savedId = state.draft.id ?? "";
@@ -642,7 +741,16 @@ function onDraftChange(options = {}) {
         render();
     }
     schedulePreview();
+    scheduleAutosave();
 }
+
+/**
+ * Черновик в localStorage. Задержка больше, чем у предпросмотра: сериализовать
+ * всю запись на каждый символ незачем, а быстрее человек её потерять не успеет.
+ */
+const scheduleAutosave = debounce(() => {
+    if (state.module && state.draft) saveLocal(state.module, state.draft);
+}, 800);
 
 /** Точечное обновление кнопки сохранения — вместо полной перерисовки. */
 function updateSaveButton() {
@@ -1269,6 +1377,9 @@ async function persistDraft() {
     // на диске, и переименовывать её нужно осознанно — полем «Идентификатор».
     state.idTouched = true;
     state.dirty = false;
+    // Запись легла на диск — отложенная копия больше не нужна и только запутает.
+    clearLocal(state.module);
+    state.pendingDraft = null;
     await reloadEntities();
     return entity;
 }
@@ -1306,22 +1417,97 @@ async function duplicateDraft() {
     schedulePreview();
 }
 
+/** Строка списка «кто ссылается»: щелчок открывает ту запись, а не удаляет эту. */
+function dependentRow(dependent, close) {
+    return h(
+        "div",
+        { class: "result-row", onClick: () => close({ open: dependent }) },
+        h(
+            "div",
+            { class: "grow" },
+            // Имя записи ввёл человек — показываем как есть, без перевода.
+            plain("div", {}, dependent.label || dependent.id),
+            h("div", { class: "small muted" }, `${KINDS[dependent.kind]?.label ?? dependent.kind} · ${dependent.path}`),
+        ),
+        h("div", { class: "id" }, "открыть"),
+    );
+}
+
+/** Стереть запись и разобраться с последствиями. */
+async function removeEntity(kind, id, force) {
+    try {
+        const result = await api.deleteEntity(state.module, kind, id, { force });
+        state.draft = null;
+        state.savedId = "";
+        state.dirty = false;
+        clearLocal(state.module);
+        state.pendingDraft = null;
+        await reloadEntities();
+        // Файл логики удалённого экрана отключён, а не стёрт: код в нём мог быть нужен
+        if (result?.archived) toast(t("Файл логики отключён: {1}", { 1: result.archived }), "good");
+        if (result?.cleaned?.length) toast(t("Ссылки обнулены в записях: {1}", { 1: result.cleaned.length }), "good");
+        toast("Удалено");
+        render();
+    } catch (error) {
+        toast(error.message, "bad");
+    }
+}
+
 async function deleteDraft() {
     if (!state.draft?.id) return;
-    const ok = await confirmDialog(
-        "Удалить объект?",
-        `«${state.draft.name?.ru || state.draft.id}» будет удалён из модуля. Код исчезнет после следующей сборки.`,
-        "Удалить",
-    );
-    if (!ok) return;
-    const result = await api.deleteEntity(state.module, state.draft.kind, state.draft.id);
-    state.draft = null;
-    state.savedId = "";
-    await reloadEntities();
-    // Файл логики удалённого экрана отключён, а не стёрт: код в нём мог быть нужен
-    if (result?.archived) toast(t("Файл логики отключён: {1}", { 1: result.archived }), "good");
-    toast("Удалено");
-    render();
+    const kind = state.draft.kind;
+    const id = state.draft.id;
+    const label = draftLabel(state.draft);
+
+    // Сначала спрашиваем, кто на неё смотрит: удалять вслепую — способ сломать
+    // половину модуля и узнать об этом через две сборки.
+    let dependents = [];
+    try {
+        dependents = (await api.dependents(state.module, kind, id)).dependents ?? [];
+    } catch (error) {
+        // Спросить не вышло — врать, что зависимых нет, нельзя: честно предупреждаем.
+        toast(t("Проверить ссылки не удалось: {1}", { 1: error.message }), "bad");
+    }
+
+    if (dependents.length === 0) {
+        const ok = await confirmDialog(
+            "Удалить объект?",
+            t("«{1}» будет удалён из модуля. Код исчезнет после следующей сборки.", { 1: label }),
+            "Удалить",
+        );
+        if (!ok) return;
+        await removeEntity(kind, id, false);
+        return;
+    }
+
+    const answer = await modal({
+        title: "На запись ссылаются другие",
+        body: (close) =>
+            h(
+                "div",
+                {},
+                h("div", { class: "hint" }, t("Что ссылается на «{1}» — щёлкните, чтобы открыть:", { 1: label })),
+                ...dependents.map((dependent) => dependentRow(dependent, close)),
+                h(
+                    "div",
+                    { class: "banner warn small", style: { marginTop: "8px" } },
+                    "Если удалить, ссылки на эту запись в перечисленных местах обнулятся. Прежние значения останутся в истории каждой из них.",
+                ),
+            ),
+        footer: (close) => [
+            h("button", { class: "btn", onClick: () => close("cancel") }, "Отмена"),
+            h("button", { class: "btn danger", onClick: () => close("force") }, "Удалить и обнулить ссылки"),
+        ],
+    });
+
+    if (answer && typeof answer === "object" && answer.open) {
+        const target = (state.entities[answer.open.kind] ?? []).find((entity) => entity.id === answer.open.id);
+        if (target) openEntity(target);
+        else toast("Записи с таким идентификатором в модуле уже нет", "bad");
+        return;
+    }
+    if (answer !== "force") return;
+    await removeEntity(kind, id, true);
 }
 
 // ── Предпросмотр и проверки ─────────────────────────────────────────────────
@@ -1526,6 +1712,7 @@ async function copyToModule() {
 
 async function openHistory() {
     if (!state.draft?.id) return toast("У несохранённой записи истории ещё нет", "bad");
+    if (!(await leaveDraft())) return;
     let versions = [];
     try {
         versions = (await api.history(state.module, state.draft.kind, state.draft.id)).versions ?? [];
