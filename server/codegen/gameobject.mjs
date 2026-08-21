@@ -1,7 +1,7 @@
 // Печать кода игровых объектов.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, locAssign, locLabel, modifyBanner, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
 
 export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
@@ -10,15 +10,14 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
     const variable = constantName("GO", ir.id);
     const registry = ir.registry ?? "Generic";
 
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    writer.banner(locLabel(ir.name, ir.id), ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
     modifyBanner(ir, writer);
     writer.line(`export const ${variable} = ${entryExpression(ir, `std.GameObjectTemplates.${registry}`, createArgs)};`);
     writer.blank();
 
-    if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-    if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
+    locAssign(writer, `${variable}.Name`, ir.name);
     if (ir.castBarCaption) writer.line(`${variable}.CastBarCaption.set(${quote(ir.castBarCaption)});`);
 
     writer.blank();
@@ -26,7 +25,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line("// Модель объекта берётся у существующего объекта игры.");
         writer.line(`${variable}.Display.set(${ir.display});`);
     } else if (!ir.parent) {
-        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — объект будет невидим в мире.`);
+        if (!ir.edit) warnings.push(`«${locLabel(ir.name, ir.id)}»: не выбран внешний вид — объект будет невидим в мире.`);
     }
     if (ir.size && ir.size !== 1) writer.line(`${variable}.Size.set(${ir.size});`);
 
@@ -54,7 +53,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line(`const ${lockVar} = std.Locks.create(MODULE, ${quote(`${ir.id}-lock`)});`);
         if (ir.lock.mode === "key" || ir.lock.mode === "keyOrLockpick") {
             if (hasId(ir.lock.key)) writer.line(`${lockVar}.Requirements.addItem(${idOf(ir.lock.key, ctx)}); // нужен предмет-ключ в сумке`);
-            else warnings.push(`«${ir.name?.ru || ir.id}»: у замка с ключом не выбран предмет-ключ.`);
+            else warnings.push(`«${locLabel(ir.name, ir.id)}»: у замка с ключом не выбран предмет-ключ.`);
         }
         if (ir.lock.lockType) {
             const names = { 1: "взлом замка", 2: "травничество", 3: "горное дело" };
@@ -83,7 +82,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.blank();
         writer.line("// Ловушка: срабатывает сама, когда игрок оказывается рядом");
         if (hasId(ir.trap.spell)) writer.line(`${variable}.Spell.set(${idOf(ir.trap.spell, ctx)});`);
-        else warnings.push(`«${ir.name?.ru || ir.id}»: у ловушки не выбрано заклинание — она ничего не сделает.`);
+        else warnings.push(`«${locLabel(ir.name, ir.id)}»: у ловушки не выбрано заклинание — она ничего не сделает.`);
         writer.line(`${variable}.Diameter.set(${ir.trap.diameter});`);
         if (ir.trap.cooldownSeconds) writer.line(`${variable}.Cooldown.set(${ir.trap.cooldownSeconds});`);
         if (ir.trap.startDelaySeconds) writer.line(`${variable}.StartDelay.set(${ir.trap.startDelaySeconds});`);
@@ -105,7 +104,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line(`${variable}.Focus.set(${ir.spellFocus.focus});`);
         writer.line(`${variable}.Distance.set(${ir.spellFocus.distance});`);
         if (ir.spellFocus.large) writer.line(`${variable}.Large.set(1);`);
-        if (!ir.spellFocus.focus) warnings.push(`«${ir.name?.ru || ir.id}»: не задан номер фокуса — рецепты профессии его не увидят.`);
+        if (!ir.spellFocus.focus) warnings.push(`«${locLabel(ir.name, ir.id)}»: не задан номер фокуса — рецепты профессии его не увидят.`);
     }
 
     if (ir.text) {
@@ -113,7 +112,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.line("// Табличка: страница текста из page_text");
         writer.line(`${variable}.Page.set(${ir.text.page});`);
         if (ir.text.allowMounted) writer.line(`${variable}.AllowMounted.set(1);`);
-        if (!ir.text.page) warnings.push(`«${ir.name?.ru || ir.id}»: не задана страница текста — по щелчку ничего не откроется.`);
+        if (!ir.text.page) warnings.push(`«${locLabel(ir.name, ir.id)}»: не задана страница текста — по щелчку ничего не откроется.`);
     }
 
     if (ir.fishingHole) {
@@ -136,7 +135,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         writer.blank();
         writer.line("// Ритуал: сколько игроков должно щёлкнуть и что сработает");
         if (hasId(ir.ritual.spell)) writer.line(`${variable}.Spell.set(${idOf(ir.ritual.spell, ctx)});`);
-        else warnings.push(`«${ir.name?.ru || ir.id}»: у ритуала не выбрано заклинание.`);
+        else warnings.push(`«${locLabel(ir.name, ir.id)}»: у ритуала не выбрано заклинание.`);
         writer.line(`${variable}.RequiredParticipants.set(${ir.ritual.participants});`);
         if (ir.ritual.persistent) writer.line(`${variable}.RitualPersistent.set(1);`);
     }
@@ -148,7 +147,7 @@ export function emitGameObject(ir, _catalog, _moduleName, warnings = []) {
         if (ir.custom.faction) writer.line(`${variable}.Faction.set(${ir.custom.faction});`);
         if (ir.custom.icon) writer.line(`${variable}.Icon.set(${quote(ir.custom.icon)});`);
         for (const entry of ir.custom.data) writer.line(`${variable}.Data${entry.index}.set(${entry.value});`);
-        if (ir.custom.data.length === 0) warnings.push(`«${ir.name?.ru || ir.id}»: в экспертном режиме не заполнено ни одного поля data — объект будет пустой заготовкой выбранного типа.`);
+        if (ir.custom.data.length === 0) warnings.push(`«${locLabel(ir.name, ir.id)}»: в экспертном режиме не заполнено ни одного поля data — объект будет пустой заготовкой выбранного типа.`);
     }
 
     if (ir.spawns?.length) {

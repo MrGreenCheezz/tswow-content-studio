@@ -35,18 +35,32 @@ const catalog = installed ? (await import("../server/catalog/index.mjs")).buildC
  * ни путей этой машины — иначе снимок расходился бы сам с собой при каждом
  * прогоне и перестал бы что-либо ловить.
  */
-function snapshotDraft(kind, recipe) {
+function snapshotDraft(kind, recipe, name = { ru: "Снимок", en: "Snapshot" }) {
     return {
         kind,
         recipe: recipe.id,
         id: `snap-${recipe.id}`,
-        name: { ru: "Снимок", en: "Snapshot" },
+        name,
         description: { ru: "", en: "" },
         icon: "",
         parent: 0,
         params: recipeDefaults(recipe),
         enabled: true,
     };
+}
+
+/** Сверить код с эталоном на диске (или переписать эталон при UPDATE_SNAPSHOTS). */
+function checkSnapshot(fileName, code) {
+    const file = join(SNAP_DIR, fileName);
+    if (UPDATE) {
+        writeFileSync(file, code, "utf8");
+        return;
+    }
+    assert.ok(
+        existsSync(file),
+        `нет эталона ${fileName} — создайте его: UPDATE_SNAPSHOTS=1 node --test tests/codegen-snapshot.test.mjs`,
+    );
+    assert.equal(code, readFileSync(file, "utf8"), `вывод ${fileName} разошёлся с эталоном`);
 }
 
 describe("снимки кодогенерации", { skip: installed ? false : "нет установки tswow" }, () => {
@@ -58,16 +72,7 @@ describe("снимки кодогенерации", { skip: installed ? false : 
         for (const recipe of group?.recipes ?? []) {
             it(`${kind}/${recipe.id}`, () => {
                 const { code } = emitEntity(snapshotDraft(kind, recipe), catalog, "snap");
-                const file = join(SNAP_DIR, `${kind}.${recipe.id}.ts`);
-                if (UPDATE) {
-                    writeFileSync(file, code, "utf8");
-                    return;
-                }
-                assert.ok(
-                    existsSync(file),
-                    `нет эталона ${kind}.${recipe.id}.ts — создайте его: UPDATE_SNAPSHOTS=1 node --test tests/codegen-snapshot.test.mjs`,
-                );
-                assert.equal(code, readFileSync(file, "utf8"), `вывод ${kind}/${recipe.id} разошёлся с эталоном`);
+                checkSnapshot(`${kind}.${recipe.id}.ts`, code);
             });
         }
     }
@@ -100,5 +105,34 @@ describe("снимки кодогенерации", { skip: installed ? false : 
             }
         }
         assert.deepEqual(bad, [], bad.join("\n"));
+    });
+
+    // Язык записи (этап 5). Берётся оружие: у него из локализованного печатается
+    // одно название, и по коду сразу видно, какие колонки генератор считает
+    // обязательными.
+    describe("язык записи", () => {
+        const weapon = KIND_RECIPES.item?.recipes.find((recipe) => recipe.id === "weapon");
+        const itemCode = (name) => emitEntity(snapshotDraft("item", weapon, name), catalog, "snap").code;
+
+        it("только немецкое название — печатается deDE, русского нет", () => {
+            const code = itemCode({ de: "Feuerpfeil" });
+            checkSnapshot("locale.german-only.ts", code);
+            assert.match(code, /\.Name\.deDE\.set\("Feuerpfeil"\);/);
+            assert.ok(!code.includes("ruRU"), `в коде появилась русская колонка:\n${code}`);
+            // Подпись блока тоже берётся из заполненного языка, а не из идентификатора.
+            assert.match(code, /── Feuerpfeil /);
+        });
+
+        it("старая запись {ru, en} печатается как прежде", () => {
+            const code = itemCode({ ru: "Огненная стрела", en: "Fire Arrow" });
+            checkSnapshot("locale.legacy-ru-en.ts", code);
+            assert.match(code, /\.Name\.ruRU\.set\("Огненная стрела"\);/);
+            assert.match(code, /\.Name\.enGB\.set\("Fire Arrow"\);/);
+            // Кроме названия старая запись обязана давать ровно тот же код, что и
+            // любая другая: этап 5 не должен был тронуть ничего, кроме локалей.
+            const reference = readFileSync(join(SNAP_DIR, "item.weapon.ts"), "utf8");
+            const strip = (text) => text.replace(/^.*\.Name\.\w+\.set\(.*$\n?/gm, "").replace(/^\/\/ ── .*$\n?/m, "");
+            assert.equal(strip(code), strip(reference));
+        });
     });
 });

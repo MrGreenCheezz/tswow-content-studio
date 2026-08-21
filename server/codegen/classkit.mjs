@@ -1,17 +1,16 @@
 // Печать кода раздела «Классы и снаряжение».
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { hasId, idOf, Writer } from "./emit.mjs";
+import { hasId, hasLoc, idOf, locAssign, locLabel, locLiteral, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
 import { talentProblems } from "../../shared/talents.mjs";
 import { classTalentTabs } from "../talenttabs.mjs";
-
-const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
+import { statText } from "../../shared/stat-labels.mjs";
 
 export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
     const ctx = { imports: new Set() };
-    const label = ir.name?.ru || ir.id;
+    const label = locLabel(ir.name, ir.id);
     const imports = new Set(["std"]);
     const done = (variable) => ({ variable, code: writer.text(), imports: [...imports], crossImports: [...ctx.imports] });
 
@@ -83,8 +82,7 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
                 writer.line("// Ветка занимается целиком: штатные таланты убираем, дальше ставим свои");
                 writer.line(`${variable}.Talents.forEach((talent) => talent.delete());`);
             }
-            if (placement !== "extend" && ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-            if (placement !== "extend" && ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
+            if (placement !== "extend") locAssign(writer, `${variable}.Name`, ir.name);
             if (placement !== "extend" && ir.icon) writer.line(`${variable}.Icon.setPath(${quote(ir.icon)});`);
             if (ir.talents.length === 0) warnings.push(`«${label}»: в дереве нет талантов.`);
             // Клиент не проверяет раскладку: неверная связь, занятая клетка или
@@ -115,8 +113,7 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
             const variable = constantName("NODE", ir.id);
             writer.banner(label, ir.comment);
             writer.line(`export const ${variable} = std.Professions.load(${idOf(ir.profession, ctx)}).GatheringNodes.addGet(MODULE, ${quote(ir.id)}, ${ir.lockType}, ${ir.level});`);
-            if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-            if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
+            locAssign(writer, `${variable}.Name`, ir.name);
             if (ir.display > 0) writer.line(`${variable}.Display.set(${ir.display});`);
             else warnings.push(`«${label}»: не выбран внешний вид — узел будет невидим.`);
             if (ir.loot.length) {
@@ -133,24 +130,23 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
             const variable = constantName("GEM", ir.id);
             writer.banner(label, `${ir.comment}: ${ir.color}, +${ir.amount} ${ir.stat}`);
             writer.line(`export const ${variable} = std.Gems.create(MODULE, ${quote(ir.id)}, ${quote(ir.color)});`);
-            if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-            if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
-            if (ir.description?.ru) writer.line(`${variable}.Description.ruRU.set(${quote(ir.description.ru)});`);
+            locAssign(writer, `${variable}.Name`, ir.name);
+            locAssign(writer, `${variable}.Description`, ir.description);
             if (ir.icon) writer.line(`${variable}.DisplayInfo.setSimpleIcon(MODULE, ${quote(`${ir.id}-display`)}, ${quote(ir.icon)});`);
             writer.line("// Эффект чар камня: прибавка к характеристике");
             writer.line(`${variable}.Effects.clearAll();`);
             writer.line(`${variable}.Effects.addMod((effect) => {`);
             writer.line(`    effect.Type.STAT.set().Stat.${ir.stat}.set().MinStat.set(${ir.amount}).MaxStat.set(${ir.amount});`);
             writer.line("});");
-            writer.line(`${variable}.EffectDescription.ruRU.set(${quote(`+${ir.amount} ${STAT_RU[ir.stat] ?? ir.stat}`)});`);
+            // Подсказка камня: тот же текст на всех языках, для которых знаем термин.
+            locAssign(writer, `${variable}.EffectDescription`, statText(ir.stat, ir.amount));
             return done(variable);
         }
         case "enchant": {
             const variable = constantName("ENCHANT", ir.id);
             writer.banner(label, ir.comment);
             writer.line(`export const ${variable} = std.Enchantments.create(MODULE, ${quote(ir.id)});`);
-            if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-            if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
+            locAssign(writer, `${variable}.Name`, ir.name);
             writer.line(`${variable}.Effects.clearAll();`);
             if (hasId(ir.spell)) {
                 writer.line("// Пока предмет надет, действует заклинание");
@@ -172,7 +168,7 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
             writer.line(`${variable}.Flags.set([${ir.major ? "" : quote("MINOR")}]);`);
             writer.line("// Предмет-символ, который изучает игрок (в сумке, класс — по маске)");
             writer.line(`${variable}.Items.addMod(MODULE, ${quote(`${ir.id}-item`)}, (item) => {`);
-            if (ir.name?.ru) writer.line(`    item.Name.set(${loc(ir.name)});`);
+            if (hasLoc(ir.name)) writer.line(`    item.Name.set(${locLiteral(ir.name)});`);
             writer.line(`    item.GetItem().ClassMask.set([${quote(ir.clsKey)}]);`);
             writer.line("});");
             return done(variable);
@@ -181,7 +177,7 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
             const variable = constantName("MOUNT", ir.id);
             writer.banner(label, ir.comment);
             writer.line(`export const ${variable} = std.Mounts.create(MODULE, ${quote(ir.id)}, ${ir.speed}, ${ir.flightSpeed}, ${ir.item ? "true" : "false"}, false);`);
-            if (ir.name?.ru || ir.name?.en) writer.line(`${variable}.Name.set(${loc(ir.name)});`);
+            if (hasLoc(ir.name)) writer.line(`${variable}.Name.set(${locLiteral(ir.name)});`);
             if (hasId(ir.creature)) writer.line(`${variable}.CreatureTemplate.set(${idOf(ir.creature, ctx)});`);
             else warnings.push(`«${label}»: не выбрано существо-модель для транспорта.`);
             if (ir.icon) writer.line(`${variable}.Icon.setCopy(MODULE, ${quote(`${ir.id}-icon`)}, ${quote(ir.icon)});`);
@@ -195,8 +191,3 @@ export function emitClasskit(ir, _catalog, _moduleName, warnings = []) {
 /** Номера рас (RaceIDs tswow) по именам маски RaceMask. */
 const RACE_IDS = { HUMAN: 1, ORC: 2, DWARF: 3, NIGHTELF: 4, UNDEAD: 5, TAUREN: 6, GNOME: 7, TROLL: 8, BLOODELF: 10, DRAENEI: 11 };
 
-const STAT_RU = {
-    STRENGTH: "к силе", AGILITY: "к ловкости", STAMINA: "к выносливости", INTELLECT: "к интеллекту", SPIRIT: "к духу",
-    HEALTH: "к здоровью", MANA: "к мане", MELEE_HIT: "к меткости", SPELL_HIT: "к меткости заклинаний",
-    DODGE_RATING: "к уклонению", PARRY_RATING: "к парированию", DEFENSE_RATING: "к защите",
-};

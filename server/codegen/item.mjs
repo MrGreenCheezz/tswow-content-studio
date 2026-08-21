@@ -1,9 +1,8 @@
 // Печать кода предметов из промежуточного описания (IR).
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { entryExpression, enumKey, idOf, modifyBanner, Writer } from "./emit.mjs";
-
-const RANDOM_STAT_RU = { STRENGTH: "к силе", AGILITY: "к ловкости", STAMINA: "к выносливости", INTELLECT: "к интеллекту", SPIRIT: "к духу", HEALTH: "к здоровью", MANA: "к мане", MELEE_HIT: "к меткости", DODGE_RATING: "к уклонению", PARRY_RATING: "к парированию", DEFENSE_RATING: "к защите" };
+import { entryExpression, enumKey, idOf, locAssign, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
+import { statText } from "../../shared/stat-labels.mjs";
 
 export function emitItem(ir, catalog, _moduleName, warnings = []) {
     const writer = new Writer();
@@ -11,12 +10,12 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
     const variable = constantName("ITEM", ir.id);
     const imports = new Set(["std"]);
 
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    writer.banner(locLabel(ir.name, ir.id), ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
     if (ir.key && ir.edit) {
         // Ключ — это пара новых записей, существующий предмет так не поправить.
-        warnings.push(`«${ir.name?.ru || ir.id}»: ключ создаёт пару «предмет + заклинание», поэтому в режиме правки он пропущен — правятся только обычные поля.`);
+        warnings.push(`«${locLabel(ir.name, ir.id)}»: ключ создаёт пару «предмет + заклинание», поэтому в режиме правки он пропущен — правятся только обычные поля.`);
     }
     if (ir.key && !ir.edit) {
         // Ключ — это пара «предмет + заклинание с эффектом OPEN_LOCK»: клиент сам применяет
@@ -32,16 +31,14 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
     }
     writer.blank();
 
-    if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-    if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
-    if (ir.description?.ru) writer.line(`${variable}.Description.ruRU.set(${quote(ir.description.ru)});`);
-    if (ir.description?.en) writer.line(`${variable}.Description.enGB.set(${quote(ir.description.en)});`);
+    locAssign(writer, `${variable}.Name`, ir.name);
+    locAssign(writer, `${variable}.Description`, ir.description);
 
     writer.blank();
     const knownClasses = catalog?.itemClasses ?? [];
     if (ir.itemClass && knownClasses.length > 0 && !knownClasses.includes(ir.itemClass)) {
         warnings.push(
-            `«${ir.name?.ru || ir.id}»: класс предмета «${ir.itemClass}» не поддерживается tswow и пропущен — выберите другой.`,
+            `«${locLabel(ir.name, ir.id)}»: класс предмета «${ir.itemClass}» не поддерживается tswow и пропущен — выберите другой.`,
         );
     } else if (ir.itemClass) {
         if (enumKey(ir.itemClass, warnings, "Класс предмета")) writer.line(`${variable}.Class.${ir.itemClass}.set();`);
@@ -110,7 +107,7 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
         writer.line("// Страницы текста: предмет открывается и читается. Флаг HAS_TEXT показывает подсказку «Прочитать».");
         writer.line(`${variable}.Flags.HAS_TEXT.set(true);`);
         writer.line(`${variable}.PageText.setSimpleLoc(MODULE, ${quote(`${ir.id}-page`)}, [`);
-        for (const page of ir.pages) writer.line(`    { ruRU: ${quote(page.ru)}, enGB: ${quote(page.en || page.ru)} },`);
+        for (const page of ir.pages) writer.line(`    ${locLiteral(page)},`);
         writer.line("]);");
     }
 
@@ -137,14 +134,14 @@ export function emitItem(ir, catalog, _moduleName, warnings = []) {
                 const enchantVar = `${propVar}_ENCH_${statIndex + 1}`;
                 enchantVars.push(enchantVar);
                 writer.line(`const ${enchantVar} = std.Enchantments.create(MODULE, ${quote(`${ir.id}-random-${prop.index}-${statIndex + 1}`)});`);
-                writer.line(`${enchantVar}.Name.set({ ruRU: ${quote(`+${stat.value} ${RANDOM_STAT_RU[stat.stat] ?? stat.stat}`)}, enGB: ${quote(`+${stat.value} ${stat.stat}`)} });`);
+                writer.line(`${enchantVar}.Name.set(${locLiteral(statText(stat.stat, stat.value))});`);
                 writer.line(`${enchantVar}.Effects.clearAll();`);
                 writer.line(`${enchantVar}.Effects.addMod((effect) => { effect.Type.STAT.set().Stat.${stat.stat}.set().MinStat.set(${stat.value}).MaxStat.set(${stat.value}); });`);
             });
             writer.line(`const ${propVar} = std.IDs.ItemRandomProperties.id(MODULE, ${quote(`${ir.id}-random-${prop.index}`)});`);
             writer.line(`DBC.ItemRandomProperties.add(${propVar}, {`);
             writer.line(`    Name: ${quote(`${ir.id}-random-${prop.index}`)},`);
-            writer.line(`    Name2: { ruRU: ${quote(prop.name)}, enGB: ${quote(prop.name)} },`);
+            writer.line(`    Name2: ${locLiteral(prop.name)},`);
             writer.line(`    Enchantment: [${[0, 1, 2].map((slot) => (enchantVars[slot] ? `${enchantVars[slot]}.ID` : "0")).join(", ")}, 0, 0],`);
             writer.line("});");
             writer.line(`SQL.item_enchantment_template.add(${groupVar}, ${propVar}, { chance: ${prop.chance} });`);

@@ -1,9 +1,26 @@
 // Печать кода раздела «Мир и события»: игровые события, рыбалка, маршруты полётов.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
+import { entryExpression, hasId, hasLoc, idOf, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
+import { LOCALES, normalizeLoc } from "../../shared/locales.mjs";
 
-const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
+/**
+ * Подпись распорядителя полётов на языках, где известно принятое в игре звание.
+ * Название площадки берётся на том же языке: смешивать «Flugmeister» с русским
+ * названием площадки хуже, чем не писать немецкую подпись вовсе.
+ */
+const FLIGHT_MASTER = { ru: "Распорядитель полётов", en: "Flight Master", de: "Flugmeister", fr: "Maître de vol", es: "Maestro de vuelo" };
+
+/** Подпись «звание: площадка» по всем языкам, где есть и название площадки, и звание. */
+function flightMasterSubname(name) {
+    const filled = normalizeLoc(name);
+    const out = {};
+    for (const { code } of LOCALES) {
+        if (filled[code] && FLIGHT_MASTER[code]) out[code] = `${FLIGHT_MASTER[code]}: ${filled[code]}`;
+    }
+    return out;
+}
+
 const pos = (point) => `{ map: ${point.map}, x: ${point.x}, y: ${point.y}, z: ${point.z}, o: ${point.o ?? 0} }`;
 
 /** Строки добычи с поддержкой групп («выпадает один из»). */
@@ -16,7 +33,7 @@ export function lootCall(row, ctx) {
 export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
     const ctx = { imports: new Set() };
-    const label = ir.name?.ru || ir.id;
+    const label = locLabel(ir.name, ir.id);
     const done = (variable, imports = ["std"]) => ({ variable, code: writer.text(), imports, crossImports: [...ctx.imports] });
 
     switch (ir.mode) {
@@ -25,7 +42,7 @@ export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
             writer.banner(label, ir.comment);
             modifyBanner(ir, writer);
             writer.line(`export const ${variable} = ${entryExpression(ir, "std.GameEvents", ["MODULE", quote(ir.id)])};`);
-            writer.line(`${variable}.row.description.set(${quote(ir.name?.ru || ir.id)}); // у события нет имени — только описание в базе`);
+            writer.line(`${variable}.row.description.set(${quote(locLabel(ir.name, ir.id))}); // у события нет имени — только описание в базе`);
             writer.line(`${variable}.Type.${ir.worldEvent ? "WORLD_EVENT" : "NORMAL"}.set();`);
             switch (ir.schedule) {
                 case "yearly":
@@ -88,8 +105,8 @@ export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
             writer.line(`export const ${variable} = std.Taxi.createBi(MODULE, ${quote(ir.id)}, "FLIGHTPATH", ${ir.costCopper}, ${ir.mount}, [`);
             for (const point of vertices) writer.line(`    ${pos(point)},`);
             writer.line("], true);");
-            if (ir.startName?.ru || ir.startName?.en) writer.line(`${variable}.StartName.set(${loc(ir.startName)});`);
-            if (ir.endName?.ru || ir.endName?.en) writer.line(`${variable}.EndName.set(${loc(ir.endName)});`);
+            if (hasLoc(ir.startName)) writer.line(`${variable}.StartName.set(${locLiteral(ir.startName)});`);
+            if (hasLoc(ir.endName)) writer.line(`${variable}.EndName.set(${locLiteral(ir.endName)});`);
             if (ir.points.length === 0) warnings.push(`«${label}»: без промежуточных точек маунт полетит по прямой — сквозь горы.`);
             if (ir.flightMasters) {
                 writer.blank();
@@ -97,7 +114,7 @@ export function emitWorld(ir, _catalog, _moduleName, warnings = []) {
                 [["a", ir.start, ir.startName], ["b", ir.end, ir.endName]].forEach(([suffix, point, name]) => {
                     const npc = constantName("WORLD", `${ir.id}-fm-${suffix}`);
                     writer.line(`export const ${npc} = std.CreatureTemplates.create(MODULE, ${quote(`${ir.id}-flightmaster-${suffix}`)}, ${ir.flightMasterTemplate});`);
-                    if (name?.ru) writer.line(`${npc}.Subname.set(${loc({ ru: `Распорядитель полётов: ${name.ru}`, en: name.en ? `Flight Master: ${name.en}` : "" })});`);
+                    if (hasLoc(name)) writer.line(`${npc}.Subname.set(${locLiteral(flightMasterSubname(name))});`);
                     writer.line(`${npc}.NPCFlags.set(["GOSSIP", "FLIGHT_MASTER"]);`);
                     writer.line(`${npc}.Spawns.add(MODULE, ${quote(`${ir.id}-flightmaster-${suffix}-spawn`)}, [${pos(point)}]);`);
                 });

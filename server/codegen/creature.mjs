@@ -2,10 +2,8 @@
 
 import { actionOf, eventOf, targetOf } from "../../shared/behaviors.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
-import { entryExpression, enumKey, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
+import { entryExpression, enumKey, hasId, hasLoc, idOf, locAssign, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
 import { lootCall } from "./world.mjs";
-
-const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
 
 /** Таблица добычи: собственная копия, чтобы не трогать чужие таблицы. */
 function emitLoot(writer, target, rows, title, ctx) {
@@ -51,7 +49,7 @@ function actionCall(rule, warnings, owner, ctx) {
             const text = params.text ?? {};
             // Тип реплики задаётся полем Type у BroadcastText; для простоты используем
             // прямую подпись — «крик» отражаем в комментарии, движок покажет как речь.
-            return `.Action.setTalk(${loc(text)}, 5000).Target.setSelf()`;
+            return `.Action.setTalk(${locLiteral(text)}, 5000).Target.setSelf()`;
         }
         case "summon": {
             if (!hasId(params.creature)) warnings.push(`«${owner}»: в правиле «призвать» не выбрано существо.`);
@@ -143,10 +141,10 @@ function emitGossip(writer, variable, gossip, id, ctx, extras) {
     writer.blank();
     writer.line("// Диалог: собственное меню с постоянным номером в модуле");
     writer.line(`${variable}.Gossip.modNewStatic(MODULE, ${quote(`${id}-gossip`)}, (gossip) => {`);
-    if (gossip.text?.ru || gossip.text?.en) writer.line(`    gossip.Text.add(${loc(gossip.text)});`);
+    if (hasLoc(gossip.text)) writer.line(`    gossip.Text.add(${locLiteral(gossip.text)});`);
     (gossip.options ?? []).forEach((option, optionIndex) => {
         writer.line("    gossip.Options.addMod((option) => {");
-        writer.line(`        option.Text.setSimple(${loc(option.text)});`);
+        writer.line(`        option.Text.setSimple(${locLiteral(option.text)});`);
         const icon = option.icon || (option.action === "vendor" ? "VENDOR" : option.action === "trainer" ? "TRAINER" : "CHAT");
         writer.line(`        option.Icon.${icon}.set();`);
         switch (option.action) {
@@ -164,7 +162,7 @@ function emitGossip(writer, variable, gossip, id, ctx, extras) {
                 break;
             case "submenu":
                 writer.line("        option.Action.GOSSIP.setNew((sub) => {");
-                writer.line(`            sub.Text.add(${loc(option.reply)});`);
+                writer.line(`            sub.Text.add(${locLiteral(option.reply)});`);
                 writer.line("        });");
                 break;
             case "teleport": {
@@ -221,24 +219,22 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
     const ctx = { imports: new Set() };
     const variable = constantName("NPC", ir.id);
 
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    writer.banner(locLabel(ir.name, ir.id), ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
     modifyBanner(ir, writer);
     writer.line(`export const ${variable} = ${entryExpression(ir, "std.CreatureTemplates", createArgs)};`);
     writer.blank();
 
-    if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-    if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
-    if (ir.subname?.ru) writer.line(`${variable}.Subname.ruRU.set(${quote(ir.subname.ru)});`);
-    if (ir.subname?.en) writer.line(`${variable}.Subname.enGB.set(${quote(ir.subname.en)});`);
+    locAssign(writer, `${variable}.Name`, ir.name);
+    locAssign(writer, `${variable}.Subname`, ir.subname);
 
     writer.blank();
     if (ir.model > 0) {
         writer.line("// Внешний вид: номер модели существа-донора.");
         writer.line(`${variable}.Models.addIds(${ir.model});`);
     } else if (!ir.parent) {
-        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не выбран внешний вид — существо будет невидимым.`);
+        if (!ir.edit) warnings.push(`«${locLabel(ir.name, ir.id)}»: не выбран внешний вид — существо будет невидимым.`);
     }
 
     if (ir.level) writer.line(`${variable}.Level.set(${ir.level.min}, ${ir.level.max});`);
@@ -286,19 +282,19 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
             const tail = entry.maxCount || entry.incrTime ? `, ${entry.maxCount}, ${entry.incrTime}` : "";
             writer.line(`${variable}.Vendor.add(${idOf(entry.item, ctx)}, ${costId}${tail});`);
         });
-        if (ir.vendorItems.some((entry) => entry.maxCount && !entry.incrTime)) warnings.push(`«${ir.name?.ru || ir.id}»: у товара с ограниченным запасом не задано время восстановления — запас не пополнится.`);
+        if (ir.vendorItems.some((entry) => entry.maxCount && !entry.incrTime)) warnings.push(`«${locLabel(ir.name, ir.id)}»: у товара с ограниченным запасом не задано время восстановления — запас не пополнится.`);
     }
 
     if (ir.trainer) {
         writer.blank();
         writer.line("// Обучение: собственный список тренера");
         writer.line(`${variable}.Trainer.modRefCopy((trainer) => {`);
-        if (ir.trainer.greeting?.ru || ir.trainer.greeting?.en) writer.line(`    trainer.Greeting.set(${loc(ir.trainer.greeting)});`);
+        if (hasLoc(ir.trainer.greeting)) writer.line(`    trainer.Greeting.set(${locLiteral(ir.trainer.greeting)});`);
         for (const entry of ir.trainer.spells) {
             writer.line(`    trainer.Spells.add(${idOf(entry.spell, ctx)}, ${entry.cost}, ${entry.level});`);
         }
         writer.line("});");
-        if (ir.trainer.spells.length === 0) warnings.push(`«${ir.name?.ru || ir.id}»: тренер ничему не учит — добавьте заклинания.`);
+        if (ir.trainer.spells.length === 0) warnings.push(`«${locLabel(ir.name, ir.id)}»: тренер ничему не учит — добавьте заклинания.`);
     }
 
     const extras = [];
@@ -306,7 +302,7 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
     emitLoot(writer, `${variable}.NormalLoot`, ir.loot, "Добыча с трупа", ctx);
     emitLoot(writer, `${variable}.SkinningLoot`, ir.skinningLoot, "Добыча при снятии шкуры", ctx);
     emitLoot(writer, `${variable}.PickpocketLoot`, ir.pickpocketLoot, "Добыча из карманов", ctx);
-    emitBehaviors(writer, variable, ir.behaviors, warnings, ir.name?.ru || ir.id, ctx);
+    emitBehaviors(writer, variable, ir.behaviors, warnings, locLabel(ir.name, ir.id), ctx);
 
     const patrol = ir.patrol ?? [];
     let spawns = ir.spawns ?? [];
@@ -339,9 +335,9 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
             }
             writer.line(`${variable}.Spawns.add(MODULE, ${quote(`${ir.id}-spawn-${index + 1}`)}, [${position}]);`);
         });
-        if (hasId(ir.gameEvent) && patrol.length > 0) warnings.push(`«${ir.name?.ru || ir.id}»: точка с маршрутом патруля не привязана к событию (привязаны остальные).`);
+        if (hasId(ir.gameEvent) && patrol.length > 0) warnings.push(`«${locLabel(ir.name, ir.id)}»: точка с маршрутом патруля не привязана к событию (привязаны остальные).`);
         if (patrol.length > 0 && spawns.length > 1) {
-            warnings.push(`«${ir.name?.ru || ir.id}»: маршрут патруля привязан только к первой точке появления.`);
+            warnings.push(`«${locLabel(ir.name, ir.id)}»: маршрут патруля привязан только к первой точке появления.`);
         }
     }
 

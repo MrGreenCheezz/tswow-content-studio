@@ -5,7 +5,7 @@
 // Код повторяет путь: `X.Rewards.Item.set(123)`.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { enumKey, Writer } from "./emit.mjs";
+import { enumKey, locAssign, locLiteral, Writer } from "./emit.mjs";
 import { emitEffectInto } from "./spell.mjs";
 
 function isEmpty(value) {
@@ -13,12 +13,6 @@ function isEmpty(value) {
     if (Array.isArray(value)) return value.length === 0;
     if (typeof value === "object") return Object.values(value).every(isEmpty);
     return false;
-}
-
-function locLines(target, value, writer) {
-    if (!value || typeof value !== "object") return;
-    if (value.ru) writer.line(`${target}.ruRU.set(${quote(value.ru)});`);
-    if (value.en) writer.line(`${target}.enGB.set(${quote(value.en)});`);
 }
 
 /** Аргумент вызова по виду параметра. */
@@ -32,7 +26,7 @@ function argument(param, value) {
         case "bool":
             return value ? "true" : "false";
         case "loc":
-            return `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en ?? value?.ru ?? "")} }`;
+            return locLiteral(value);
         case "enum":
             return quote(value ?? "");
         case "mask":
@@ -83,7 +77,7 @@ function emitFields(writer, target, fields, values, lists, prefix, warnings) {
         if (isEmpty(value)) continue;
         switch (field.kind) {
             case "loc":
-                locLines(call, value, writer);
+                locAssign(writer, call, value);
                 break;
             case "text":
                 writer.line(`${call}.set(${quote(value)});`);

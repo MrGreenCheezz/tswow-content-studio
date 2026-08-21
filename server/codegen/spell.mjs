@@ -4,7 +4,7 @@ import { helpFor } from "../../shared/effect-help.mjs";
 import { describeSpell, describeSpellEn } from "../../shared/recipes/spell-describe.mjs";
 import { constantName, quote } from "../../shared/model.mjs";
 import { CORE_PROC_FLAGS } from "../../shared/recipes/spell.mjs";
-import { chain, entryExpression, hasId, idOf, isNumber, modifyBanner, Writer } from "./emit.mjs";
+import { chain, entryExpression, hasId, hasLoc, idOf, isNumber, locCalls, locEntries, locLabel, modifyBanner, Writer } from "./emit.mjs";
 
 /** Разбивает пояснение на строки комментария нужной ширины. */
 function wrapComment(text, width) {
@@ -192,7 +192,7 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
     if (ir.ranks?.length) {
         // Ранги — это новые заклинания, поэтому править ими игровой оригинал нечем.
         if (ir.edit) {
-            warnings.push(`«${ir.name?.ru || ir.id}»: рангами правку существующего заклинания не сделать — ранги создают новые записи. Уберите ранги или создавайте новое заклинание.`);
+            warnings.push(`«${locLabel(ir.name, ir.id)}»: рангами правку существующего заклинания не сделать — ранги создают новые записи. Уберите ранги или создавайте новое заклинание.`);
         }
         const rankVariables = [];
         ir.ranks.forEach((rank, index) => {
@@ -237,7 +237,7 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
         return { variable, code: writer.text(), imports: [...imports], crossImports: [...ctx.imports] };
     }
 
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    writer.banner(locLabel(ir.name, ir.id), ir.comment);
     const createArgs = [`MODULE`, quote(ir.id)];
     if (parent > 0) createArgs.push(String(parent));
     modifyBanner(ir, writer);
@@ -249,27 +249,29 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
         writer.line(`${variable}.Rank.set(${ir.firstRankVariable ?? variable}.ID, ${ir.rankNumber});`);
     }
 
-    // Пустое описание заменяем автоматическим — с макросами $s1/$d, которые
+    // Совсем пустое описание заменяем автоматическим — с макросами $s1/$d, которые
     // клиент подставит сам. Иначе подсказка заклинания в игре будет пустой.
-    if (!ir.description?.ru && ir.recipeId) {
+    //
+    // Проверяется именно «пусто на всех языках»: прежде условием была пустота
+    // русского, и описание, написанное только по-английски (или по-немецки),
+    // затиралось автоматическим русским.
+    if (!hasLoc(ir.description) && ir.recipeId) {
         const auto = describeSpell(ir.recipeId, ir.recipeValues ?? {});
         if (auto) {
-            ir.description = { ru: auto, en: ir.description?.en || describeSpellEn(ir.recipeId, ir.recipeValues ?? {}) };
+            // Рецепты знают своё описание на русском и английском — печатаем оба,
+            // остальные языки остаются пустыми: выдумывать перевод нечем.
+            ir.description = { ru: auto, en: describeSpellEn(ir.recipeId, ir.recipeValues ?? {}) };
             writer.line("// Описание собрано автоматически из рецепта; $s1 и $d клиент заменит числами.");
         }
     }
 
     // Тексты и иконка — одной цепочкой, как принято в датаскриптах tswow.
     const textCalls = [];
-    if (ir.name?.ru) textCalls.push(`.Name.ruRU.set(${quote(ir.name.ru)})`);
-    if (ir.name?.en) textCalls.push(`.Name.enGB.set(${quote(ir.name.en)})`);
-    if (ir.description?.ru) {
-        textCalls.push(`.Description.ruRU.set(${quote(ir.description.ru)})`);
-        textCalls.push(`.AuraDescription.ruRU.set(${quote(ir.description.ru)})`);
-    }
-    if (ir.description?.en) {
-        textCalls.push(`.Description.enGB.set(${quote(ir.description.en)})`);
-        textCalls.push(`.AuraDescription.enGB.set(${quote(ir.description.en)})`);
+    textCalls.push(...locCalls("Name", ir.name));
+    // Описание и его же вариант для эффекта-ауры: клиент показывает то одно, то другое.
+    for (const [column, text] of locEntries(ir.description)) {
+        textCalls.push(`.Description.${column}.set(${quote(text)})`);
+        textCalls.push(`.AuraDescription.${column}.set(${quote(text)})`);
     }
     if (ir.icon) textCalls.push(`.Icon.setPath(${quote(ir.icon)})`);
     if (textCalls.length > 0) writer.line(chain(variable, textCalls));
@@ -340,7 +342,7 @@ export function emitSpell(ir, catalog, moduleName, warnings = []) {
         }
     }
 
-    emitLearn(writer, variable, ir.learn, ir.name?.ru || ir.id, ctx);
+    emitLearn(writer, variable, ir.learn, locLabel(ir.name, ir.id), ctx);
 
     return { variable, code: writer.text(), imports: [...imports], crossImports: [...ctx.imports] };
 }

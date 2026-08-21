@@ -2,9 +2,7 @@
 
 import { constantName, quote } from "../../shared/model.mjs";
 import { CRITERIA_TYPES } from "../../shared/recipes/achievement.mjs";
-import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
-
-const loc = (value) => `{ ruRU: ${quote(value?.ru ?? "")}, enGB: ${quote(value?.en || value?.ru || "")} }`;
+import { entryExpression, hasId, idOf, locAssign, locEntries, locLabel, locLiteral, modifyBanner, Writer } from "./emit.mjs";
 
 /** Одно условие: типизированный шаблон tswow, где он есть, иначе Asset/Quantity. */
 function criteriaLines(criteria, ctx) {
@@ -75,14 +73,13 @@ export function emitAchievement(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
     const ctx = { imports: new Set() };
     const variable = constantName("ACHIEVEMENT", ir.id);
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    const label = locLabel(ir.name, ir.id);
+    writer.banner(label, ir.comment);
     modifyBanner(ir, writer);
     writer.line(`export const ${variable} = ${entryExpression(ir, "std.Achievements", ["MODULE", quote(ir.id)])};`);
     writer.blank();
-    if (ir.name?.ru) writer.line(`${variable}.Name.ruRU.set(${quote(ir.name.ru)});`);
-    if (ir.name?.en) writer.line(`${variable}.Name.enGB.set(${quote(ir.name.en)});`);
-    if (ir.description?.ru) writer.line(`${variable}.Description.ruRU.set(${quote(ir.description.ru)});`);
-    if (ir.description?.en) writer.line(`${variable}.Description.enGB.set(${quote(ir.description.en)});`);
+    locAssign(writer, `${variable}.Name`, ir.name);
+    locAssign(writer, `${variable}.Description`, ir.description);
     if (ir.icon) writer.line(`${variable}.Icon.setPath(${quote(ir.icon)});`);
     writer.line(`${variable}.Points.set(${ir.points});`);
     writer.line(`${variable}.Faction.${ir.faction}.set();`);
@@ -93,7 +90,7 @@ export function emitAchievement(ir, _catalog, _moduleName, warnings = []) {
     if (flags.length) writer.line(`${variable}.Flags.set([${flags.map((flag) => quote(flag)).join(", ")}]);`);
 
     if (ir.criteria.length === 0) {
-        warnings.push(`«${ir.name?.ru || ir.id}»: у достижения нет ни одного условия — его нельзя будет получить.`);
+        warnings.push(`«${label}»: у достижения нет ни одного условия — его нельзя будет получить.`);
     } else {
         writer.blank();
         writer.line("// Условия выполнения");
@@ -102,7 +99,7 @@ export function emitAchievement(ir, _catalog, _moduleName, warnings = []) {
             writer.line(`// ${index + 1}. ${spec?.label ?? criteria.type}`);
             writer.line(`${variable}.Criteria.addMod(MODULE, ${quote(`${ir.id}-criteria-${index + 1}`)}, (criteria) => {`);
             for (const line of criteriaLines(criteria, ctx)) writer.line(`    ${line}`);
-            if (criteria.description?.ru) writer.line(`    criteria.Description.ruRU.set(${quote(criteria.description.ru)});`);
+            for (const [column, text] of locEntries(criteria.description)) writer.line(`    criteria.Description.${column}.set(${quote(text)});`);
             writer.line("});");
         });
     }
@@ -112,7 +109,7 @@ export function emitAchievement(ir, _catalog, _moduleName, warnings = []) {
         writer.line("// Награда");
         if (ir.rewardTitle) writer.line(`${variable}.Rewards.Title.set(${ir.rewardTitle});`);
         if (hasId(ir.rewardItem)) writer.line(`${variable}.Rewards.Item.set(${idOf(ir.rewardItem, ctx)});`);
-        if (ir.mail) writer.line(`${variable}.Rewards.Mail.set(${idOf(ir.mail.sender, ctx)}, ${loc(ir.mail.subject)}, ${loc(ir.mail.body)});`);
+        if (ir.mail) writer.line(`${variable}.Rewards.Mail.set(${idOf(ir.mail.sender, ctx)}, ${locLiteral(ir.mail.subject)}, ${locLiteral(ir.mail.body)});`);
     }
     return { variable, code: writer.text(), imports: ["std"], crossImports: [...ctx.imports] };
 }

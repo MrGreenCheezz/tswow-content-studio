@@ -1,7 +1,7 @@
 // Печать кода заданий.
 
 import { constantName, quote } from "../../shared/model.mjs";
-import { entryExpression, hasId, idOf, modifyBanner, Writer } from "./emit.mjs";
+import { entryExpression, hasId, idOf, locAssign, locLabel, modifyBanner, Writer } from "./emit.mjs";
 
 export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
     const writer = new Writer();
@@ -9,17 +9,14 @@ export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
     const imports = new Set(["std"]);
     const variable = constantName("QUEST", ir.id);
 
-    writer.banner(ir.name?.ru || ir.id, ir.comment);
+    writer.banner(locLabel(ir.name, ir.id), ir.comment);
     const createArgs = ["MODULE", quote(ir.id)];
     if (Number(ir.parent) > 0) createArgs.push(String(Number(ir.parent)));
     modifyBanner(ir, writer);
     writer.line(`export const ${variable} = ${entryExpression(ir, "std.Quests", createArgs)};`);
     writer.blank();
 
-    const text = (field, value) => {
-        if (value?.ru) writer.line(`${variable}.${field}.ruRU.set(${quote(value.ru)});`);
-        if (value?.en) writer.line(`${variable}.${field}.enGB.set(${quote(value.en)});`);
-    };
+    const text = (field, value) => locAssign(writer, `${variable}.${field}`, value);
     text("Name", ir.name);
     text("PickupText", ir.description);
     text("ObjectiveText", ir.objectiveText);
@@ -53,7 +50,7 @@ export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
             if (hasId(ir.ender)) writer.line(`${variable}.Questgiver.addCreatureEnder(${idOf(ir.ender, ctx)});`);
         }
     } else {
-        if (!ir.edit) warnings.push(`«${ir.name?.ru || ir.id}»: не указан NPC, выдающий задание — взять его в игре будет негде.`);
+        if (!ir.edit) warnings.push(`«${locLabel(ir.name, ir.id)}»: не указан NPC, выдающий задание — взять его в игре будет негде.`);
     }
 
     const creatures = ir.objectives?.creatures ?? [];
@@ -64,7 +61,7 @@ export function emitQuest(ir, _catalog, _moduleName, warnings = []) {
         for (const entry of creatures) writer.line(`${variable}.Objectives.Entity.add(${idOf(entry.id, ctx)}, ${entry.count});`);
         for (const entry of items) writer.line(`${variable}.Objectives.Item.add(${idOf(entry.item, ctx)}, ${entry.count});`);
         if (creatures.length + items.length > 4) {
-            warnings.push(`«${ir.name?.ru || ir.id}»: у задания больше четырёх целей — игра учтёт только первые четыре.`);
+            warnings.push(`«${locLabel(ir.name, ir.id)}»: у задания больше четырёх целей — игра учтёт только первые четыре.`);
         }
     }
 

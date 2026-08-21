@@ -111,7 +111,80 @@ export class Writer {
     }
 }
 
-import { isLocalRef, KINDS, localConstant } from "../../shared/model.mjs";
+import { isLocalRef, KINDS, localConstant, quote } from "../../shared/model.mjs";
+import { filledLocales, LOCALES, locText, normalizeLoc } from "../../shared/locales.mjs";
+
+/**
+ * Заполненные языки значения парами «колонка tswow → текст», в порядке LOCALES.
+ *
+ * Пустой язык не печатается вовсе: пустая строка в DBC — это не «перевода нет»,
+ * а «перевод есть, и он пустой», и клиент показал бы безымянную запись. У правки
+ * игрового оригинала разница ещё заметнее: ненаписанная колонка сохраняет
+ * оригинальное название, написанная пустая — стирает его.
+ */
+export function locEntries(value) {
+    const filled = normalizeLoc(value);
+    return LOCALES.filter(({ code }) => filled[code]).map(({ code, dbc }) => [dbc, filled[code]]);
+}
+
+/** Есть ли у значения хоть один непустой язык. */
+export function hasLoc(value) {
+    return locEntries(value).length > 0;
+}
+
+/** Текст, которым подстраховывается enGB: первый заполненный язык в порядке LOCALES. */
+function mainText(filled) {
+    const [first] = filledLocales(filled);
+    return first ? filled[first] : "";
+}
+
+/**
+ * Литерал loc_constructor для tswow: `{ ruRU: "…", deDE: "…" }`.
+ *
+ * enGB — единственная колонка, которую заполняем чужим текстом, если своего нет.
+ * Так вело себя прежнее печатание (`enGB: value?.en || value?.ru`), и отказ от
+ * этого стёр бы названия у всех уже написанных модулей на английском клиенте:
+ * английский у них чаще всего не заполнен, а именно enGB читают клиенты тех
+ * локалей, для которых перевода нет. Остальные языки такой подстраховки не
+ * получают — пустое поле честнее чужого языка.
+ *
+ * Значение без единого заполненного языка даёт `{}`: в loc_constructor все
+ * колонки необязательны, и такой литерал просто ничего не меняет.
+ */
+export function locLiteral(value) {
+    const filled = normalizeLoc(value);
+    const parts = [];
+    for (const { code, dbc } of LOCALES) {
+        const text = filled[code] || (code === "en" ? mainText(filled) : "");
+        if (text) parts.push(`${dbc}: ${quote(text)}`);
+    }
+    return parts.length > 0 ? `{ ${parts.join(", ")} }` : "{}";
+}
+
+/**
+ * Печать `цель.колонка.set("…")` — по строке на заполненный язык.
+ *
+ * В отличие от литерала здесь подстраховки enGB нет: колонки пишутся поодиночке,
+ * и запись трогает ровно те языки, которые человек заполнил.
+ */
+export function locAssign(writer, target, value) {
+    for (const [dbc, text] of locEntries(value)) writer.line(`${target}.${dbc}.set(${quote(text)});`);
+    return writer;
+}
+
+/** Звенья цепочки `.Поле.колонка.set("…")` — там, где вызовы печатаются одной цепочкой. */
+export function locCalls(field, value) {
+    return locEntries(value).map(([dbc, text]) => `.${field}.${dbc}.set(${quote(text)})`);
+}
+
+/**
+ * Подпись записи для комментария или предупреждения. Прежде здесь стояло
+ * `name.ru || id`: у записи без русского названия в коде оказывался
+ * идентификатор. Порядок отступления — как в списках студии (locText).
+ */
+export function locLabel(value, fallback = "") {
+    return locText(value) || fallback;
+}
 
 /**
  * Печать номера записи. Для ссылки на запись этого же модуля печатается

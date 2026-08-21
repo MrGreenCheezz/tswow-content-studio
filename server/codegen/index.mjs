@@ -6,7 +6,7 @@ import { buildEntityCatalog } from "../catalog/entities.mjs";
 import { emitAchievement } from "./achievement.mjs";
 import { emitClasskit } from "./classkit.mjs";
 import { emitCreature } from "./creature.mjs";
-import { fileHeader, localizeCode } from "./emit.mjs";
+import { fileHeader, localizeCode, locLabel } from "./emit.mjs";
 import { emitGameObject } from "./gameobject.mjs";
 import { emitGeneric } from "./generic.mjs";
 import { emitItem } from "./item.mjs";
@@ -41,7 +41,7 @@ export function buildIR(entity) {
         return {
             kind: "generic",
             id: entity.id,
-            label: entity.name?.ru || entity.id,
+            label: locLabel(entity.name, entity.id),
             registry: entity.registry,
             mode: entity.mode === "modify" ? "modify" : "create",
             target: Number(entity.target) || 0,
@@ -86,7 +86,7 @@ export function emitEntity(entity, catalog, moduleName) {
         // прямо. Ищем именно загрузку нашей записи: у иных рецептов есть свои load()
         // (профессия у рецепта крафта, зона у рыбного места), и они правкой не считаются.
         if (!result.code.includes(`.load(${ir.editTarget})`)) {
-            warnings.push(`«${entity.name?.ru || entity.id}»: этот рецепт правит запись не через load — код создаёт новую запись, а не меняет игровую. Снимите режим правки.`);
+            warnings.push(`«${locLabel(entity.name, entity.id)}»: этот рецепт правит запись не через load — код создаёт новую запись, а не меняет игровую. Снимите режим правки.`);
         }
     }
     return { ...result, warnings, ir };
@@ -203,7 +203,7 @@ function orderByLocalRefs(entities, kind, warnings) {
     };
     for (const entity of entities) visit(entity);
     if (!cycle) return ordered;
-    const label = (entity) => entity.name?.ru || entity.id;
+    const label = (entity) => locLabel(entity.name, entity.id);
     warnings.push(`«${label(cycle[0])}» и «${label(cycle[1])}» ссылаются друг на друга — проверьте порядок вручную.`);
     return entities;
 }
@@ -253,7 +253,7 @@ export function generateModule(moduleName, entitiesByKind, catalog) {
                 const ir = buildIR(entity);
                 // Рецепт мог заметить проблему сам (например, ссылка на свою запись
                 // там, где нужен номер) — его замечания попадают в общий список.
-                for (const note of ir.notes ?? []) warnings.push(`«${entity.name?.ru || entity.id}»: ${note}`);
+                for (const note of ir.notes ?? []) warnings.push(`«${locLabel(entity.name, entity.id)}»: ${note}`);
                 const result = emitter(ir, catalog, moduleName, warnings);
                 for (const name of result.imports ?? []) imports.add(name);
                 for (const entry of result.crossImports ?? []) {
@@ -261,7 +261,7 @@ export function generateModule(moduleName, entitiesByKind, catalog) {
                     if (file === meta.file) continue; // своя же запись — import не нужен
                     if (fileOrder.indexOf(file) > fileOrder.indexOf(meta.file)) {
                         warnings.push(
-                            `«${entity.name?.ru || entity.id}»: ссылка на запись раздела «${file}» невозможна из раздела «${meta.label}» (порядок сборки). Укажите номер после первой сборки.`,
+                            `«${locLabel(entity.name, entity.id)}»: ссылка на запись раздела «${file}» невозможна из раздела «${meta.label}» (порядок сборки). Укажите номер после первой сборки.`,
                         );
                         continue;
                     }
@@ -274,7 +274,7 @@ export function generateModule(moduleName, entitiesByKind, catalog) {
                 }
                 blocks.push(result.code);
             } catch (error) {
-                warnings.push(`«${entity.name?.ru || entity.id}»: ${error.message}`);
+                warnings.push(`«${locLabel(entity.name, entity.id)}»: ${error.message}`);
             }
         }
         // Хвосты из других разделов, адресованные этому файлу
