@@ -135,10 +135,11 @@ function listfileVia(root, archive) {
     }
     const list = join(root, "list.txt");
     writeFileSync(list, "listfile.txt\t(listfile)\n", "utf8");
-    // Единственный оставшийся синхронный запуск в server/: асинхронным его делает
-    // не сам вызов, а цепочка выше — readArchiveListfile → enumerateUiFiles →
-    // uiTexturesIndex, а её читают icons.mjs и поиск текстур дизайнера. Перевод
-    // этой цепочки — отдельная правка, здесь она вышла бы за границы задачи.
+    // Один из двух оставшихся синхронных запусков в server/ (второй — extractFiles
+    // в m2.mjs, он держится ради wmo.mjs). Асинхронным его делает не сам вызов, а
+    // цепочка выше — readArchiveListfile → enumerateUiFiles → uiTexturesIndex, —
+    // а её читают icons.mjs и поиск текстур дизайнера. Перевод этой цепочки —
+    // отдельная правка, здесь она вышла бы за границы задачи.
     const result = spawnSync(extractorPath(), [root, outDir, list], { windowsHide: true, encoding: "utf8" });
     const file = join(outDir, "listfile.txt");
     if (result.status !== 0 || !existsSync(file)) {
