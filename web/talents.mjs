@@ -11,6 +11,7 @@
 
 import { api } from "./api.mjs";
 import { iconShortName, iconUrl, pickSpell, refBadge } from "./pickers.mjs";
+import { entityLabel } from "./locale.mjs";
 import { h, plain, remount, toast } from "./ui.mjs";
 import { t } from "/shared/i18n.mjs";
 import { isLocalRef } from "/shared/model.mjs";
@@ -185,7 +186,7 @@ export function renderTalentGrid(field, values, onChange, ctx, renderList) {
             draw();
         });
         box.append(tile);
-        box.title = `${own ? own.name?.ru || own.id : `#${talent.spell}`} · ${t("ряд")} ${row}, ${t("колонка")} ${column}`;
+        box.title = `${own ? entityLabel(own) : `#${talent.spell}`} · ${t("ряд")} ${row}, ${t("колонка")} ${column}`;
         return box;
     };
 
@@ -272,7 +273,7 @@ export function renderTalentGrid(field, values, onChange, ctx, renderList) {
         return h(
             "div",
             { class: "talent-editor" },
-            h("div", { class: "talent-editor-head" }, own ? plain("b", {}, own.name?.ru || own.id) : refBadge("spell", talent.spell, { empty: t("не выбрано") })),
+            h("div", { class: "talent-editor-head" }, own ? plain("b", {}, entityLabel(own)) : refBadge("spell", talent.spell, { empty: t("не выбрано") })),
             h(
                 "div",
                 { class: "field" },
@@ -280,7 +281,7 @@ export function renderTalentGrid(field, values, onChange, ctx, renderList) {
                 h(
                     "div",
                     { class: "picker-value" },
-                    h("div", { class: "grow small" }, own ? plain("span", {}, own.name?.ru || own.id) : refBadge("spell", talent.spell, { empty: t("не выбрано") })),
+                    h("div", { class: "grow small" }, own ? plain("span", {}, entityLabel(own)) : refBadge("spell", talent.spell, { empty: t("не выбрано") })),
                     h(
                         "button",
                         {

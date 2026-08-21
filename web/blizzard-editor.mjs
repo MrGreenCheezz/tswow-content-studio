@@ -13,6 +13,7 @@
 import { api } from "./api.mjs";
 import { pickIcon } from "./pickers.mjs";
 import { confirmDialog, debounce, h, modal, mount, plain, remount, toast } from "./ui.mjs";
+import { entityLabel } from "./locale.mjs";
 import {
     ANCHOR_POINTS, ANCHOR_RU, BLIZZARD_ADDITION_ACTIONS, BLIZZARD_ADDITION_PRESETS, BLIZZARD_ADDITION_TYPES,
     BLIZZARD_BUILTIN_ACTIONS, BLIZZARD_FRAMES, BLIZZARD_FRAME_BLOCK, FONT_FILES, FONT_OBJECTS, LAYERS, MICRO_BUTTON_HIGHLIGHT,
@@ -1036,7 +1037,7 @@ export function renderBlizzardEditor({ draft, ctx, onChange, idInput, local, loa
             if (action.type === "builtin") {
                 blocks.push(field("Окно клиента", selectField(action, "builtin", [{ value: "", label: "— выберите —" }, ...BLIZZARD_BUILTIN_ACTIONS], { after })));
             } else if (action.type === "openScreen") {
-                const screens = (ctx?.localEntities?.addon ?? []).filter((entity) => entity.id !== draft.id && entity.params?.mode !== "blizzard").map((entity) => ({ value: entity.id, label: entity.name?.ru || entity.id }));
+                const screens = (ctx?.localEntities?.addon ?? []).filter((entity) => entity.id !== draft.id && entity.params?.mode !== "blizzard").map((entity) => ({ value: entity.id, label: entityLabel(entity) }));
                 blocks.push(field("Мой экран", selectField(action, "screen", [{ value: "", label: "— выберите экран —" }, ...screens], {
                     after: () => {
                         const target = (ctx?.localEntities?.addon ?? []).find((entity) => entity.id === action.screen);

@@ -8,6 +8,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_VISIBLE, isLocaleCode } from "../shared/locales.mjs";
 
 export const STUDIO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /**
@@ -29,6 +30,15 @@ const DEFAULTS = {
     iconsPath: "",
     /** Папка клиента игры (для распаковки иконок); пусто — взять из node.conf tswow. */
     clientPath: "",
+    /**
+     * Главный язык игрового контента: на нём заполняется обязательное поле записи,
+     * по нему запись подписана в списках. Пусто — берётся из языка интерфейса.
+     * Это НЕ язык самой студии (lang): человек может работать в английском
+     * интерфейсе и писать контент по-русски, и наоборот.
+     */
+    primaryLocale: "",
+    /** Какие ещё языки показывать в форме. Главный виден всегда. */
+    locales: [],
 };
 
 /** @returns {boolean} похожа ли папка на корень инсталяции tswow */
@@ -112,6 +122,12 @@ export function loadConfig({ reload = false } = {}) {
     const config = { ...DEFAULTS, ...stored };
     if (!looksLikeInstall(config.installPath)) config.installPath = detectInstall();
 
+    // Главный язык не задан или задан мусором — идём от языка интерфейса: для
+    // большинства это одно и то же, а спрашивать при первом запуске лишнее.
+    if (!isLocaleCode(config.primaryLocale)) config.primaryLocale = config.lang === "en" ? "en" : "ru";
+    const visible = Array.isArray(config.locales) ? config.locales.filter(isLocaleCode) : [];
+    config.locales = visible.length > 0 ? visible : [...DEFAULT_VISIBLE];
+
     const datasets = config.installPath ? listDatasets(config.installPath) : [];
     if (!datasets.some((set) => set.id === config.dataset)) {
         const preferred = datasets.find((set) => set.hasDbc) ?? datasets[0];
@@ -141,6 +157,8 @@ export function saveConfig(patch) {
                 iconsPath: config.iconsPath,
                 clientPath: config.clientPath,
                 lang: config.lang === "en" ? "en" : "ru",
+                primaryLocale: config.primaryLocale,
+                locales: config.locales,
             },
             null,
             4,

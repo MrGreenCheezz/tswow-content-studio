@@ -8,6 +8,8 @@
 import { areaIndex, openDbc, spellIndex } from "./dbc.mjs";
 import { findWorld, sqlStatus } from "./sql.mjs";
 import { KINDS } from "../shared/model.mjs";
+import { locText } from "../shared/locales.mjs";
+import { loadConfig } from "./config.mjs";
 import { KIND_RECIPES } from "../shared/recipes/index.mjs";
 import { CRITERIA_TYPES } from "../shared/recipes/achievement.mjs";
 import { BEHAVIOR_ACTIONS } from "../shared/behaviors.mjs";
@@ -136,7 +138,7 @@ function push(list, kind, id, where) {
  */
 export function collectReferences(entity, ir) {
     const refs = [];
-    const label = entity.name?.ru || entity.id;
+    const label = locText(entity.name, loadConfig().primaryLocale) || entity.id;
     // Правка игровой записи — тоже ссылка: её видно в панели «на что ссылается».
     if (entity.kind !== "generic" && entity.mode === "modify") push(refs, entity.kind, entity.target, "правится запись игры");
     switch (entity.kind) {

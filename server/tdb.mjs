@@ -12,9 +12,11 @@
 // Ограничение честно сообщается пользователю: в дампе нет контента его
 // модулей и правок ядра — это база «как из коробки».
 
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { installPaths, STUDIO_ROOT } from "./config.mjs";
+import { run as runJob } from "./jobs.mjs";
 
 /** Локаль, чьи имена показываем в первую очередь (как в DBC-читалке). */
 const PREFERRED_LOCALE = "ruRU";
@@ -129,7 +131,7 @@ function startsWith(buffer, position, text) {
  * Потоковый обход дампа. Для каждой строки интересующей таблицы вызывается
  * onRow(table, absoluteOffset, length, buffer, start, end).
  */
-async function scanDump(file, onCreate, onRow) {
+async function scanDump(file, onCreate, onRow, onProgress) {
     const stream = createReadStream(file, { highWaterMark: 8 * 1024 * 1024 });
     let carry = Buffer.alloc(0);
     let base = 0;
@@ -226,6 +228,7 @@ async function scanDump(file, onCreate, onRow) {
         }
         carry = buffer.subarray(position);
         base += position;
+        onProgress?.(base);
     }
 }
 
@@ -240,13 +243,14 @@ function cacheFile(dump) {
     return join(CACHE_DIR, `tdb-${name}-${info.size}-${Math.round(info.mtimeMs)}-v${FORMAT}.json`);
 }
 
-async function buildIndex(dump) {
+async function buildIndex(dump, report) {
     const columns = {};
     const positions = {}; // table → {colName → index}
     const lists = { item: [], creature: [], gameobject: [], quest: [] };
     const locales = { item: new Map(), creature: new Map(), gameobject: new Map(), quest: new Map() };
     const numeric = (value) => (value === null || value === undefined ? 0 : Number(value) || 0);
 
+    const total = statSync(dump).size;
     await scanDump(
         dump,
         (table, cols) => {
@@ -285,6 +289,10 @@ async function buildIndex(dump) {
                     break;
             }
         },
+        (bytes) => {
+            report?.("разбор дампа", bytes, total);
+            report?.check();
+        },
     );
 
     // Локализованные имена подмешиваем в основные списки: name = ruRU, nameEn = оригинал.
@@ -305,53 +313,61 @@ async function buildIndex(dump) {
 }
 
 let loaded = null; // { dump, columns, lists, byId }
-let building = null;
 let status = { state: "idle", message: "" };
 
 export function tdbStatus() {
     return { ...status, dump: findDump(), ready: Boolean(loaded) };
 }
 
-/** Индекс дампа: из кэша или строится (один раз, параллельные запросы ждут). */
+/**
+ * Индекс дампа: из кэша или строится.
+ *
+ * Работа идёт через очередь задач: ключ один на всю студию, поэтому второй
+ * вызов не запускает разбор заново, а ждёт первый — и заодно виден в полосе
+ * состояния. Кэш (около 18 МБ) читается и пишется без блокировки потока;
+ * блокирующим остаётся только сам JSON.parse — разложить его на куски нечем,
+ * зато он один раз за запуск и вдесятеро быстрее полного разбора дампа.
+ * @returns {Promise<object>}
+ */
 export function tdbIndex() {
     if (loaded) return Promise.resolve(loaded);
-    if (building) return building;
     const dump = findDump();
     if (!dump) return Promise.reject(new Error("В инсталяции нет дампа TDB (bin/TDB_full_world_*.sql) — офлайн-справочник недоступен."));
-    building = (async () => {
-        const file = cacheFile(dump);
-        let index;
-        if (existsSync(file)) {
-            try {
-                index = JSON.parse(readFileSync(file, "utf8"));
-                if (index.format !== FORMAT) index = undefined;
-            } catch {
-                index = undefined;
+    return runJob("tdb", "Офлайн-индекс дампа TDB", async (report) => {
+        // Пока стояли в очереди, индекс мог собрать кто-то другой.
+        if (loaded) return loaded;
+        try {
+            const file = cacheFile(dump);
+            let index;
+            if (existsSync(file)) {
+                try {
+                    index = JSON.parse(await readFile(file, "utf8"));
+                    if (index.format !== FORMAT) index = undefined;
+                } catch {
+                    index = undefined;
+                }
             }
-        }
-        if (!index) {
-            status = { state: "building", message: "Строю офлайн-индекс дампа TDB (один раз, около минуты)…" };
-            const started = Date.now();
-            index = await buildIndex(dump);
-            try {
-                mkdirSync(CACHE_DIR, { recursive: true });
-                writeFileSync(file, JSON.stringify(index));
-            } catch (error) {
-                console.warn(`[студия] не удалось сохранить кэш TDB: ${error.message}`);
+            if (!index) {
+                status = { state: "building", message: "Строю офлайн-индекс дампа TDB (один раз, около минуты)…" };
+                const started = Date.now();
+                index = await buildIndex(dump, report);
+                try {
+                    mkdirSync(CACHE_DIR, { recursive: true });
+                    await writeFile(file, JSON.stringify(index));
+                } catch (error) {
+                    console.warn(`[студия] не удалось сохранить кэш TDB: ${error.message}`);
+                }
+                console.log(`[студия] индекс TDB готов за ${((Date.now() - started) / 1000).toFixed(1)} с: ${Object.entries(index.lists).map(([kind, list]) => `${kind} ${list.length}`).join(", ")}`);
             }
-            console.log(`[студия] индекс TDB готов за ${((Date.now() - started) / 1000).toFixed(1)} с: ${Object.entries(index.lists).map(([kind, list]) => `${kind} ${list.length}`).join(", ")}`);
+            index.byId = Object.fromEntries(Object.entries(index.lists).map(([kind, list]) => [kind, new Map(list.map((row) => [row.id, row]))]));
+            loaded = index;
+            status = { state: "ready", message: "" };
+            return index;
+        } catch (error) {
+            status = { state: "error", message: error.message };
+            throw error;
         }
-        index.byId = Object.fromEntries(Object.entries(index.lists).map(([kind, list]) => [kind, new Map(list.map((row) => [row.id, row]))]));
-        loaded = index;
-        status = { state: "ready", message: "" };
-        building = null;
-        return index;
-    })().catch((error) => {
-        building = null;
-        status = { state: "error", message: error.message };
-        throw error;
     });
-    return building;
 }
 
 /** Запись без служебных полей (смещение в дампе наружу не отдаём). */
@@ -422,6 +438,5 @@ export async function tdbRow(kind, id) {
 /** Сброс (например, после смены инсталяции). */
 export function resetTdb() {
     loaded = null;
-    building = null;
     status = { state: "idle", message: "" };
 }

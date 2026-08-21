@@ -10,13 +10,13 @@
 //
 // Распаковку можно запускать и без веб-студии: `unpack.bat icons` (см. unpack.mjs).
 
-import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installPaths, loadConfig, saveConfig, STUDIO_ROOT } from "./config.mjs";
 import { spellIconIndex } from "./dbc.mjs";
 import { rankedSearch } from "./search.mjs";
 import { hasContent, LIST_ROOT, listClientArchives, readArchiveListfile, safePath } from "./textures.mjs";
+import { runProcess as run } from "./proc.mjs";
 
 /** Куда складываются PNG иконок: icons/<имя иконки>.png */
 export const ICONS_ROOT = join(STUDIO_ROOT, "icons");
@@ -30,17 +30,6 @@ const state = { running: false, log: [], done: 0, total: 0, finished: false, err
 function log(line) {
     state.log.push(line);
     if (state.log.length > 200) state.log.shift();
-}
-
-function run(command, args, options = {}) {
-    return new Promise((resolve) => {
-        const child = spawn(command, args, { windowsHide: true, ...options });
-        let out = "";
-        child.stdout?.on("data", (chunk) => (out += chunk.toString()));
-        child.stderr?.on("data", (chunk) => (out += chunk.toString()));
-        child.on("error", (error) => resolve({ code: -1, out: `${out}${error.message}` }));
-        child.on("close", (code) => resolve({ code: code ?? -1, out }));
-    });
 }
 
 /** Папка клиента: из node.conf (Default.Client) — там же, где её ищет tswow. */

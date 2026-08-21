@@ -11,6 +11,8 @@ import { KIND_RECIPES, recipeDefaults } from "/shared/recipes/index.mjs";
 import { describeSpell, describeSpellEn } from "/shared/recipes/spell-describe.mjs";
 import { choiceDialog, confirmDialog, debounce, h, highlight, menuButton, modal, mount, plain, remount, toast } from "./ui.mjs";
 import { clearLocal, loadLocal, savedAtLabel, saveLocal } from "./autosave.mjs";
+import { entityLabel, entityName, formLocales, matchesName, primaryLocale, setLocaleConfig, withPrimary } from "./locale.mjs";
+import { LOCALES } from "/shared/locales.mjs";
 import { LANGUAGES, getLanguage, setLanguage, t } from "/shared/i18n.mjs";
 
 /**
@@ -76,6 +78,9 @@ const RECIPES = Object.fromEntries(Object.entries(KIND_RECIPES).map(([kind, valu
 async function boot() {
     try {
         state.server = await api.state();
+        // Язык контента — не язык интерфейса: принять его нужно до первой отрисовки,
+        // иначе список модуля успеет нарисоваться не на том языке.
+        setLocaleConfig(state.server.config);
         await initLanguage(state.server.config);
         setIconsAvailable(state.server.icons);
     } catch (error) {
@@ -196,10 +201,57 @@ function topbar() {
                   h("button", { class: "btn small ghost", onClick: exportImportMenu, title: "Экспорт и импорт контента модуля" }, "⇅"),
               ]
             : null,
+        jobsStrip(),
         h("div", { class: "path", title: state.server.config.installPath }, state.server.config.installPath),
         h("button", { class: "btn small ghost", title: getLanguage() === "en" ? "Переключить на русский" : "Switch to English", onClick: () => switchLanguage(getLanguage() === "en" ? "ru" : "en") }, getLanguage() === "en" ? "🌐 RU" : "🌐 EN"),
         h("button", { class: "btn small ghost", onClick: openSettings }, "Настройки"),
     );
+}
+
+/**
+ * Полоса «студия сейчас занята».
+ *
+ * Распаковка карты зоны или разбор модели идут секундами, а раньше в это время
+ * сервер вообще не отвечал — со стороны это выглядело как зависшая программа.
+ * Теперь работа идёт в очереди и не мешает интерфейсу, но человеку надо видеть,
+ * что она вообще идёт, иначе «долго» превращается в «сломалось».
+ *
+ * Узел один на всю жизнь страницы: перерисовка шапки не должна плодить опросы.
+ */
+const jobsNode = h("div", { class: "jobs-strip small muted", style: { display: "none", alignItems: "center", gap: "8px" } });
+
+function jobsStrip() {
+    return jobsNode;
+}
+
+/** Опрос очереди. Пока работы нет — раз в пять секунд, во время работы — раз в секунду. */
+async function pollJobs() {
+    // Пока работы нет — раз в полторы секунды: запрос к своему же серверу стоит
+    // пару миллисекунд, а трёхсекундную задачу человек иначе не увидит вовсе.
+    let delay = 1500;
+    try {
+        const { jobs = [] } = await api.jobs();
+        const running = jobs.filter((job) => job.running);
+        const failed = jobs.find((job) => job.error);
+        if (running.length > 0) {
+            const job = running[0];
+            const progress = job.total > 0 ? ` ${job.done}/${job.total}` : "";
+            const more = running.length > 1 ? t(" и ещё {1}", { 1: running.length - 1 }) : "";
+            // Название задачи приходит с сервера уже переведённым.
+            mount(jobsNode, h("span", { class: "spinner" }, "⏳"), plain("span", {}, `${job.title}${job.step ? ` — ${job.step}` : ""}${progress}${more}`));
+            jobsNode.style.display = "flex";
+            delay = 900;
+        } else if (failed) {
+            mount(jobsNode, plain("span", { class: "bad" }, `⚠ ${failed.title}: ${failed.error}`));
+            jobsNode.style.display = "flex";
+        } else {
+            jobsNode.style.display = "none";
+        }
+    } catch {
+        // Сервер закрыт или перезапускается — молча ждём дальше.
+        jobsNode.style.display = "none";
+    }
+    setTimeout(pollJobs, delay);
 }
 
 // ── Экран первого запуска ───────────────────────────────────────────────────
@@ -343,7 +395,7 @@ function renderModuleChooser() {
 function renderSidebar() {
     const kinds = Object.entries(KINDS);
     const needle = state.search.trim().toLowerCase();
-    const list = (state.entities[state.kind] ?? []).filter((entity) => !needle || (entity.name?.ru || "").toLowerCase().includes(needle) || (entity.id || "").includes(needle));
+    const list = (state.entities[state.kind] ?? []).filter((entity) => matchesName(entity, needle));
     const searchInput = h("input", { type: "text", value: state.search, placeholder: "Поиск в модуле…", style: { marginBottom: "8px" } });
     searchInput.addEventListener("input", () => {
         state.search = searchInput.value;
@@ -403,7 +455,7 @@ function renderSidebar() {
 
     function entityRows() {
         const needle = state.search.trim().toLowerCase();
-        const list = (state.entities[state.kind] ?? []).filter((entity) => !needle || (entity.name?.ru || "").toLowerCase().includes(needle) || (entity.id || "").includes(needle));
+        const list = (state.entities[state.kind] ?? []).filter((entity) => matchesName(entity, needle));
         const rows = list.length === 0 ? [h("div", { class: "muted small" }, needle ? "Ничего не найдено." : "Пока пусто. Нажмите «Новое», чтобы создать первый объект.")] : [];
         return [
             ...rows,
@@ -424,7 +476,7 @@ function renderSidebar() {
                         "div",
                         { class: "name" },
                         // Название записи ввёл пользователь: показываем как есть, без перевода.
-                        plain("div", {}, entity.name?.ru || entity.id),
+                        plain("div", {}, entityLabel(entity)),
                         h("div", { class: "kind" }, recipeLabel(entity)),
                     ),
                 );
@@ -603,7 +655,7 @@ async function importFromGame(kind) {
         const { entity } = await api.importEntity(kind, picked.id, asRecipe ? "craft" : recipe);
         state.draft = {
             ...entity,
-            id: slugify(`${entity.name?.ru || kind}-${picked.id}`),
+            id: slugify(`${entityName(entity) || kind}-${picked.id}`),
             enabled: true,
         };
         state.savedId = "";
@@ -623,7 +675,7 @@ async function importFromGame(kind) {
  * первичный язык контента перестанет быть русским, править придётся одну строку.
  */
 function draftLabel(draft) {
-    return String(draft?.name?.ru || draft?.name?.en || draft?.id || "").trim() || t("без названия");
+    return String(entityLabel(draft)).trim() || t("без названия");
 }
 
 /**
@@ -730,7 +782,7 @@ function onDraftChange(options = {}) {
         // Идентификатор тянется за названием только у новой, ещё не сохранённой записи.
         // Без названия он раньше становился общим «content» (запасной вариант slugify) —
         // и две безымянные записи дрались за один файл.
-        const label = String(state.draft.name?.ru || state.draft.name?.en || "").trim();
+        const label = String(entityName(state.draft)).trim();
         state.draft.id = label ? slugify(label) : "";
         const idInput = document.querySelector('[data-role="entity-id"]');
         if (idInput) idInput.value = state.draft.id;
@@ -1083,7 +1135,7 @@ function modeSwitch(kind, onChange) {
                           if (!picked) return;
                           if (typeof picked.id === "object") return toast("Править можно записи игры; свои открывайте из списка слева.", "bad");
                           state.draft.target = picked.id;
-                          if (!state.draft.name?.ru && picked.name) state.draft.name = { ru: picked.name, en: "" };
+                          if (!entityName(state.draft) && picked.name) state.draft.name = withPrimary(state.draft.name, picked.name);
                           onChange();
                       },
                   },
@@ -1207,7 +1259,7 @@ function renderGenericEntity(idInput, ctx) {
                                   if (!picked) return;
                                   if (typeof picked.id === "object") return toast("Изменять можно только записи игры; свои открывайте из списка слева.", "bad");
                                   state.draft.target = picked.id;
-                                  if (!state.draft.name?.ru && picked.name) state.draft.name = { ru: picked.name, en: "" };
+                                  if (!entityName(state.draft) && picked.name) state.draft.name = withPrimary(state.draft.name, picked.name);
                                   onDraftChange();
                               },
                           },
@@ -1233,7 +1285,7 @@ function renderGenericEntity(idInput, ctx) {
                     state.draft.params = { createExtra: {}, values: {}, lists: {}, effectOverrides: [] };
                     // Первое удобство: название записи сразу идёт в поле Name, если оно есть.
                     const picked = state.registries.find((entry) => entry.name === name);
-                    if (!modify && picked?.fields.some((field) => field.name === "Name" && field.kind === "loc") && state.draft.name?.ru) {
+                    if (!modify && picked?.fields.some((field) => field.name === "Name" && field.kind === "loc") && entityName(state.draft)) {
                         state.draft.params.values.Name = { ...state.draft.name };
                     }
                     onDraftChange();
@@ -1407,7 +1459,7 @@ async function duplicateDraft() {
     if (!state.draft) return;
     const copy = JSON.parse(JSON.stringify(state.draft));
     copy.id = `${copy.id}-copy`;
-    copy.name = { ...copy.name, ru: `${copy.name?.ru ?? copy.id} (копия)` };
+    copy.name = withPrimary(copy.name, t("{1} (копия)", { 1: entityLabel(copy) }));
     delete copy.updated; // копия — новая запись, чужой файл она занять не должна
     state.draft = copy;
     state.savedId = "";
@@ -1942,6 +1994,13 @@ async function openSettings() {
     const installInput = h("input", { type: "text", value: config.installPath });
     const iconsInput = h("input", { type: "text", value: config.iconsPath ?? "", placeholder: "необязательно" });
     const languageSelect = h("select", {}, ...LANGUAGES.map((entry) => h("option", { value: entry.code, selected: (config.lang === "en" ? "en" : "ru") === entry.code }, entry.label)));
+    // Язык контента: на нём заполняется обязательное поле записи. Подписи языков
+    // написаны на них самих, поэтому идут через plain — переводить их некуда.
+    const primarySelect = h("select", {}, ...LOCALES.map((locale) => plain("option", { value: locale.code, selected: locale.code === primaryLocale() }, locale.label)));
+    const visibleBoxes = LOCALES.map((locale) => {
+        const box = h("input", { type: "checkbox", checked: formLocales().includes(locale.code) });
+        return { code: locale.code, box, node: h("label", { style: { display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" } }, box, plain("span", {}, locale.label)) };
+    });
     const datasetSelect = h(
         "select",
         {},
@@ -1958,6 +2017,11 @@ async function openSettings() {
                 {},
                 h("div", { class: "field" }, h("label", { class: "title" }, "Язык интерфейса"), languageSelect,
                     h("div", { class: "hint" }, "Переводятся интерфейс, сообщения и комментарии в сгенерированном коде; ваши тексты (названия, описания) не трогаются.")),
+                h("div", { class: "field" }, h("label", { class: "title" }, "Язык игрового контента"), primarySelect,
+                    h("div", { class: "hint" }, "На нём заполняется обязательное поле названия, по нему запись подписана в списке. Это не язык студии: можно работать в английском интерфейсе и писать контент по-русски.")),
+                h("div", { class: "field" }, h("label", { class: "title" }, "Языки в форме записи"),
+                    h("div", { style: { display: "flex", flexWrap: "wrap", gap: "10px" } }, ...visibleBoxes.map((entry) => entry.node)),
+                    h("div", { class: "hint" }, "Клиент 3.3.5a понимает восемь языков. Пустые языки в код не попадают.")),
                 h("div", { class: "field" }, h("label", { class: "title" }, "Папка инсталяции tswow"), installInput),
                 h("div", { class: "field" }, h("label", { class: "title" }, "Датасет для справочников"), datasetSelect,
                     h("div", { class: "hint" }, "Из него берутся списки заклинаний и иконок.")),
@@ -1980,13 +2044,19 @@ async function openSettings() {
     if (saved !== true) return;
     try {
         const languageChanged = languageSelect.value !== (config.lang === "en" ? "en" : "ru");
+        const localesChanged =
+            primarySelect.value !== primaryLocale() ||
+            visibleBoxes.filter((entry) => entry.box.checked).map((entry) => entry.code).join(",") !== formLocales().join(",");
         state.server = await api.saveConfig({
             installPath: installInput.value.trim(),
             dataset: datasetSelect.value,
             iconsPath: iconsInput.value.trim(),
             lang: languageSelect.value,
+            primaryLocale: primarySelect.value,
+            locales: visibleBoxes.filter((entry) => entry.box.checked).map((entry) => entry.code),
         });
-        if (languageChanged) {
+        // Смена языка контента меняет и форму, и все списки: перерисовать проще перезагрузкой.
+        if (languageChanged || localesChanged) {
             location.reload();
             return;
         }
@@ -2019,3 +2089,4 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 boot();
+pollJobs();

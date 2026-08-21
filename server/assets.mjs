@@ -6,10 +6,10 @@
 // текстуры дизайнера. Рядом, в кэше студии, остаётся исходный PNG — только для
 // предпросмотра на холсте (в клиент он не попадает).
 
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installPaths, STUDIO_ROOT } from "./config.mjs";
+import { runProcess as run } from "./proc.mjs";
 import { listEntities, modulePath } from "./project.mjs";
 import { slugify } from "../shared/model.mjs";
 
@@ -74,17 +74,6 @@ function pngSize(buffer) {
 
 function isPowerOfTwo(value) {
     return value > 0 && (value & (value - 1)) === 0;
-}
-
-function run(command, args, options = {}) {
-    return new Promise((resolve) => {
-        const child = spawn(command, args, { windowsHide: true, ...options });
-        let out = "";
-        child.stdout?.on("data", (chunk) => (out += chunk.toString()));
-        child.stderr?.on("data", (chunk) => (out += chunk.toString()));
-        child.on("error", (error) => resolve({ code: -1, out: `${out}${error.message}` }));
-        child.on("close", (code) => resolve({ code: code ?? -1, out }));
-    });
 }
 
 /** Все свои картинки модуля. */

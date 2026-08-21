@@ -43,8 +43,8 @@ function achievements() {
 }
 
 /** Игровые события — только из живой мировой базы: в офлайн-дампе таблицы нет. */
-function gameEvents() {
-    const rows = query("SELECT eventEntry, description, occurence FROM game_event ORDER BY eventEntry");
+async function gameEvents() {
+    const rows = await query("SELECT eventEntry, description, occurence FROM game_event ORDER BY eventEntry");
     return rows.map(([id, description, occurence]) => ({
         id: Number(id),
         name: description || `Событие #${id}`,
@@ -79,9 +79,9 @@ function talentTabs() {
 /**
  * Что можно взять из игры в этом разделе.
  * @param {"profession"|"achievement"|"world"|"classkit"} kind
- * @returns {{items: Array<{id: number, name: string, hint?: string}>, note?: string}}
+ * @returns {Promise<{items: Array<{id: number, name: string, hint?: string}>, note?: string}>}
  */
-export function importList(kind) {
+export async function importList(kind) {
     switch (kind) {
         case "profession":
             return { items: professions(), note: "Выберите профессию целиком; отдельный рецепт берётся кнопкой «Из игры…» при выбранном рецепте крафта." };
@@ -89,7 +89,7 @@ export function importList(kind) {
             return { items: achievements() };
         case "world":
             try {
-                return { items: gameEvents() };
+                return { items: await gameEvents() };
             } catch (error) {
                 throw new Error(`Игровые события читаются только из живой мировой базы: ${error.message}`);
             }

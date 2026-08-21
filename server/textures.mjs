@@ -7,7 +7,7 @@
 // PNG раскладываются по папкам cache/ui/Interface/…, шрифты — в cache/ui/Fonts/,
 // а индекс cache/ui/index.json (пути + размеры) нужен для поиска в дизайнере.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
     closeSync,
     existsSync,
@@ -26,6 +26,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { installPaths, saveConfig, STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { BACKDROP_PRESETS, FONT_FILES, POPULAR_TEXTURES } from "../shared/ui-model.mjs";
+import { runProcess } from "./proc.mjs";
 
 /** Куда складываются PNG/TTF: cache/ui/Interface/…, cache/ui/Fonts/…  */
 export const UI_TEXTURES_ROOT = join(STUDIO_ROOT, "cache", "ui");
@@ -46,16 +47,7 @@ function log(line) {
 }
 
 /** Запуск внешней программы; ответ — {code, out} (stdout+stderr), без исключений. Общий с framexml.mjs. */
-export function run(command, args, options = {}) {
-    return new Promise((resolve) => {
-        const child = spawn(command, args, { windowsHide: true, ...options });
-        let out = "";
-        child.stdout?.on("data", (chunk) => (out += chunk.toString()));
-        child.stderr?.on("data", (chunk) => (out += chunk.toString()));
-        child.on("error", (error) => resolve({ code: -1, out: `${out}${error.message}` }));
-        child.on("close", (code) => resolve({ code: code ?? -1, out }));
-    });
-}
+export { runProcess as run };
 
 /** tools/mpqextractor.exe студии: `mpqextractor <клиент> <папка-вывода> <список>`, строки списка «плоскоеИмя\tвнутреннийПуть». */
 export function extractorPath() {
@@ -143,6 +135,10 @@ function listfileVia(root, archive) {
     }
     const list = join(root, "list.txt");
     writeFileSync(list, "listfile.txt\t(listfile)\n", "utf8");
+    // Единственный оставшийся синхронный запуск в server/: асинхронным его делает
+    // не сам вызов, а цепочка выше — readArchiveListfile → enumerateUiFiles →
+    // uiTexturesIndex, а её читают icons.mjs и поиск текстур дизайнера. Перевод
+    // этой цепочки — отдельная правка, здесь она вышла бы за границы задачи.
     const result = spawnSync(extractorPath(), [root, outDir, list], { windowsHide: true, encoding: "utf8" });
     const file = join(outDir, "listfile.txt");
     if (result.status !== 0 || !existsSync(file)) {
@@ -424,7 +420,7 @@ export async function extractUiTextures(clientPath) {
                 const list = join(TEMP_ROOT, "list.txt");
                 writeFileSync(list, pending.map((entry) => `${entry.out}\t${entry.path}`).join("\n"), "utf8");
                 log("Распаковываем из архивов…");
-                const extracted = await run(extractorPath(), [client, TEMP_ROOT, list]);
+                const extracted = await runProcess(extractorPath(), [client, TEMP_ROOT, list]);
                 log(extracted.out.trim() || `mpqextractor завершился с кодом ${extracted.code}`);
 
                 const names = readdirSync(TEMP_ROOT);
@@ -441,12 +437,12 @@ export async function extractUiTextures(clientPath) {
                 for (let offset = 0; offset < blps.length; offset += 100) {
                     // Имена относительно временной папки — командная строка короче.
                     const batch = blps.slice(offset, offset + 100);
-                    const result = await run(converter, batch, { cwd: TEMP_ROOT });
+                    const result = await runProcess(converter, batch, { cwd: TEMP_ROOT });
                     if (result.code !== 0) {
                         // Конвертер многопоточный: один битый BLP роняет процесс вместе с
                         // соседями по пачке — недоделанные добиваем по одному.
                         for (const name of batch) {
-                            if (!hasContent(pngOf(name))) await run(converter, [name], { cwd: TEMP_ROOT });
+                            if (!hasContent(pngOf(name))) await runProcess(converter, [name], { cwd: TEMP_ROOT });
                         }
                     }
                     state.done = Math.min(blps.length, offset + 100);

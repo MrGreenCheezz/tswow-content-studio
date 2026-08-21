@@ -11,6 +11,8 @@ import { h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
 import { renderTalentGrid } from "./talents.mjs";
 import { t } from "/shared/i18n.mjs";
+import { entityLabel, formLocales } from "./locale.mjs";
+import { labelOf as localeLabel } from "/shared/locales.mjs";
 
 /** Значения enum-а из справочника: переведённые вперёд. */
 function enumOptions(catalog, name) {
@@ -98,20 +100,26 @@ export function renderField(field, values, onChange, ctx) {
     switch (field.type) {
         case "loc":
         case "locLong": {
-            // Обе половинки правят один и тот же объект: копия «как было на отрисовке»
-            // затирала бы соседнее поле (перерисовки при вводе нет).
-            const value = current && typeof current === "object" ? current : { ru: current ?? "", en: "" };
-            const make = (key, placeholder) => {
+            // Все языки правят один и тот же объект: копия «как было на отрисовке»
+            // затирала бы соседний язык (перерисовки при вводе нет).
+            //
+            // Раньше здесь были ровно две половинки, русская обязательная. Теперь
+            // языки берутся из настроек, а обязателен главный — тот, на котором
+            // человек пишет контент. Старое значение { ru, en } читается как было.
+            const codes = formLocales();
+            const main = codes[0];
+            const value = current && typeof current === "object" ? current : { [main]: typeof current === "string" ? current : "" };
+            const make = (code) => {
                 const node = h(field.type === "locLong" ? "textarea" : "input", {
                     type: "text",
-                    value: value[key] ?? "",
-                    placeholder,
-                    // Обязательное поле подсвечивается, пока русский текст пуст.
-                    class: field.required && key === "ru" && !(value.ru ?? "").trim() ? "invalid" : "",
+                    value: value[code] ?? "",
+                    placeholder: code === main ? "Видно игроку" : "Не обязательно",
+                    // Обязательное поле подсвечивается, пока главный язык пуст.
+                    class: field.required && code === main && !(value[main] ?? "").trim() ? "invalid" : "",
                 });
                 node.addEventListener("input", () => {
-                    if (field.required && key === "ru") node.classList.toggle("invalid", !node.value.trim());
-                    value[key] = node.value;
+                    if (field.required && code === main) node.classList.toggle("invalid", !node.value.trim());
+                    value[code] = node.value;
                     set(value, quiet);
                 });
                 return node;
@@ -120,9 +128,18 @@ export function renderField(field, values, onChange, ctx) {
                 field,
                 h(
                     "div",
-                    { class: "field-row" },
-                    h("div", {}, h("div", { class: "small muted", style: { marginBottom: "4px" } }, "По-русски"), make("ru", "Видно игроку")),
-                    h("div", {}, h("div", { class: "small muted", style: { marginBottom: "4px" } }, "По-английски"), make("en", "Не обязательно")),
+                    // Языков может быть и больше двух: колонки подстраиваются, чтобы
+                    // третий язык не вылезал за край формы.
+                    { class: "field-row", style: { gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" } },
+                    ...codes.map((code) =>
+                        h(
+                            "div",
+                            {},
+                            // Название языка написано на нём самом и переводу не подлежит.
+                            plain("div", { class: "small muted", style: { marginBottom: "4px" } }, localeLabel(code)),
+                            make(code),
+                        ),
+                    ),
                 ),
             );
         }
@@ -812,7 +829,7 @@ export function renderField(field, values, onChange, ctx) {
                 { style: { width: "auto" } },
                 h("option", { value: "", selected: !(current && typeof current === "object") }, "— из модуля —"),
                 // Название записи ввёл пользователь — показываем как есть, без перевода.
-                ...mine.map((entity) => plain("option", { value: entity.id, selected: current && typeof current === "object" && current.id === entity.id }, entity.name?.ru || entity.id)),
+                ...mine.map((entity) => plain("option", { value: entity.id, selected: current && typeof current === "object" && current.id === entity.id }, entityLabel(entity))),
             );
             pick.addEventListener("change", () => set(pick.value ? { local: field.localKind, id: pick.value } : 0));
             return withHint(field, h("div", { class: "picker-value" }, caption, manual, pick));

@@ -43,9 +43,9 @@ function locPair(dbc, row, column) {
 }
 
 /** Строка мировой базы с понятной ошибкой вместо «база не отвечает». */
-function worldRows(sql, label) {
+async function worldRows(sql, label) {
     try {
-        return query(sql, { columnNames: true });
+        return await query(sql, { columnNames: true });
     } catch (error) {
         throw new Error(`${label} читается только из живой мировой базы (офлайн-дамп TDB её не содержит): запустите консоль tswow. ${error.message}`);
     }
@@ -351,7 +351,7 @@ export async function importAchievement(achievementId) {
     // Награда лежит в мировой базе, а не в DBC: без запущенной консоли tswow её просто не будет.
     const reward = { title: 0, item: 0, sender: 0, subject: "", body: "" };
     try {
-        const found = asObjects(query(`SELECT ID, TitleA, TitleH, ItemID, Sender, MailTemplateID, HEX(Subject) AS SubjectHex, HEX(Body) AS BodyHex FROM achievement_reward WHERE ID = ${id}`, { columnNames: true }))[0];
+        const found = asObjects(await query(`SELECT ID, TitleA, TitleH, ItemID, Sender, MailTemplateID, HEX(Subject) AS SubjectHex, HEX(Body) AS BodyHex FROM achievement_reward WHERE ID = ${id}`, { columnNames: true }))[0];
         if (found) {
             const titleA = Number(found.TitleA) || 0;
             const titleH = Number(found.TitleH) || 0;
@@ -412,7 +412,7 @@ const WEEKDAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDA
 export async function importGameEvent(eventId) {
     const id = Number(eventId) || 0;
     const rows = asObjects(
-        worldRows(
+        await worldRows(
             `SELECT eventEntry, start_time, end_time, occurence, length, holiday, world_event, HEX(description) AS descriptionHex FROM game_event WHERE eventEntry = ${id}`,
             "Игровое событие",
         ),

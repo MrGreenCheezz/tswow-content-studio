@@ -11,10 +11,10 @@
 //      можно всегда, только без контента ваших модулей.
 // Какой источник ответил, сообщается вызывающему (и показывается в интерфейсе).
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { currentDataset, installPaths, loadConfig } from "./config.mjs";
+import { runProcess } from "./proc.mjs";
 import { findDump, tdbFind, tdbRow, tdbSearch, tdbStatus } from "./tdb.mjs";
 
 /** Локаль, чьи имена показываем первыми (совпадает с DBC-читалкой). */
@@ -126,7 +126,10 @@ function safeLike(text) {
         .slice(0, 60);
 }
 
-function runMysql(client, database, sql, { columnNames = false } = {}) {
+/** Сколько ждём mysql.exe: ровно столько же, сколько ждал прежний execFileSync. */
+const QUERY_TIMEOUT_MS = 15000;
+
+async function runMysql(client, database, sql, { columnNames = false } = {}) {
     const args = [
         `--host=${database.host}`,
         `--port=${database.port}`,
@@ -139,19 +142,27 @@ function runMysql(client, database, sql, { columnNames = false } = {}) {
         `--execute=${sql}`,
     ];
     if (!columnNames) args.push("--skip-column-names");
-    const output = execFileSync(client, args, {
-        encoding: "utf8",
+    const result = await runProcess(client, args, {
         env: { ...process.env, MYSQL_PWD: database.password },
-        maxBuffer: 16 * 1024 * 1024,
-        windowsHide: true,
-        timeout: 15000,
+        timeout: QUERY_TIMEOUT_MS,
         stdio: ["ignore", "pipe", "pipe"],
     });
+    if (result.code !== 0) {
+        // Прежний execFileSync бросал исключение с полем stderr — разбор причин
+        // ниже по-прежнему смотрит именно туда, поэтому кладём его на место.
+        const failure = new Error(result.stderr.trim() || `mysql.exe: ${result.timedOut ? "timeout" : result.code}`);
+        failure.stderr = result.stderr;
+        throw failure;
+    }
+    const output = result.stdout;
     return output.trim() ? output.replace(/\r?\n$/, "").split(/\r?\n/).map((line) => line.split("\t")) : [];
 }
 
-/** Выполнить запрос в первой отвечающей базе; бросает понятную ошибку, если базы нет. */
-export function query(sql, options = {}) {
+/**
+ * Выполнить запрос в первой отвечающей базе; бросает понятную ошибку, если базы нет.
+ * @returns {Promise<string[][]>} строки таблицы, значения — как их напечатал mysql.exe
+ */
+export async function query(sql, options = {}) {
     if (unavailableReason && Date.now() - failedAt < RETRY_AFTER_MS) throw new Error(unavailableReason);
     const client = mysqlClient();
     if (!client) {
@@ -166,7 +177,7 @@ export function query(sql, options = {}) {
     let lastError = "";
     for (const database of candidates) {
         try {
-            const rows = runMysql(client, database, sql, options);
+            const rows = await runMysql(client, database, sql, options);
             unavailableReason = "";
             activeDatabase = database;
             return rows;
@@ -194,10 +205,10 @@ export function query(sql, options = {}) {
 }
 
 /** Есть ли в базе таблицы локализации (в свежих TDB — есть). */
-function hasLocaleTables() {
+async function hasLocaleTables() {
     if (localeTablesKnown !== null) return localeTablesKnown;
     // Ответ запоминаем только при успехе: пока базы нет, спрашиваем снова.
-    const rows = query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('item_template_locale','creature_template_locale','gameobject_template_locale','quest_template_locale')");
+    const rows = await query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('item_template_locale','creature_template_locale','gameobject_template_locale','quest_template_locale')");
     localeTablesKnown = Number(rows[0]?.[0]) >= 4;
     return localeTablesKnown;
 }
@@ -266,18 +277,18 @@ const LIVE = {
     },
 };
 
-function liveSearch(kind, text, limit) {
+async function liveSearch(kind, text, limit) {
     const spec = LIVE[kind];
     const term = safeLike(text);
     const numeric = Number(term);
-    const withLocale = hasLocaleTables();
+    const withLocale = await hasLocaleTables();
     const localeSelect = withLocale ? `, HEX(l.${spec.locale.name})${spec.locale.extra ? `, HEX(l.${spec.locale.extra})` : ""}` : "";
     const join = withLocale ? ` LEFT JOIN ${spec.locale.table} l ON l.${spec.locale.key} = t.${spec.key} AND l.locale = '${PREFERRED_LOCALE}'` : "";
     let where;
     if (!term) where = "1";
     else if (Number.isInteger(numeric) && numeric > 0) where = `t.${spec.key} = ${numeric} OR t.${spec.key} LIKE '${numeric}%'`;
     else where = `${spec.nameColumn} LIKE '%${term}%'${withLocale ? ` OR l.${spec.locale.name} LIKE '%${term}%'` : ""}`;
-    const rows = query(`SELECT ${spec.select}${localeSelect} FROM ${spec.table} t${join} WHERE ${where} ORDER BY t.${spec.key} LIMIT ${Math.min(limit, 500)}`);
+    const rows = await query(`SELECT ${spec.select}${localeSelect} FROM ${spec.table} t${join} WHERE ${where} ORDER BY t.${spec.key} LIMIT ${Math.min(limit, 500)}`);
     return rows.map((row) => {
         const baseCount = spec.select.split(",").length;
         const localized = withLocale ? decode(row[baseCount] === "NULL" ? "" : row[baseCount]) : "";
@@ -296,7 +307,7 @@ export async function searchWorld(kind, text, limit = 40) {
     if (!LIVE[kind]) throw new Error(`Неизвестный вид поиска: ${kind}`);
     let liveError = "";
     try {
-        return { items: liveSearch(kind, text, limit), source: "sql", note: "" };
+        return { items: await liveSearch(kind, text, limit), source: "sql", note: "" };
     } catch (error) {
         liveError = error.message;
     }
@@ -316,7 +327,7 @@ export async function findWorld(kind, id) {
     const number = Number(id) || 0;
     if (!number) return { item: undefined, source: "" };
     try {
-        const items = liveSearch(kind, String(number), 5);
+        const items = await liveSearch(kind, String(number), 5);
         return { item: items.find((entry) => entry.id === number), source: "sql" };
     } catch (error) {
         if (!findDump()) throw error;
@@ -333,13 +344,13 @@ export async function worldRow(kind, id) {
     const number = Number(id) || 0;
     if (!spec || !number) return undefined;
     try {
-        const rows = query(`SELECT * FROM ${spec.table} WHERE ${spec.key} = ${number}`, { columnNames: true });
+        const rows = await query(`SELECT * FROM ${spec.table} WHERE ${spec.key} = ${number}`, { columnNames: true });
         if (rows.length < 2) return { row: undefined, source: "sql" };
         const header = rows[0];
         const row = Object.fromEntries(header.map((column, index) => [column, rows[1][index] === "NULL" ? null : rows[1][index]]));
         let localizedName = "";
-        if (hasLocaleTables()) {
-            const loc = query(`SELECT HEX(${spec.locale.name}) FROM ${spec.locale.table} WHERE ${spec.locale.key} = ${number} AND locale = '${PREFERRED_LOCALE}'`);
+        if (await hasLocaleTables()) {
+            const loc = await query(`SELECT HEX(${spec.locale.name}) FROM ${spec.locale.table} WHERE ${spec.locale.key} = ${number} AND locale = '${PREFERRED_LOCALE}'`);
             localizedName = decode(loc[0]?.[0] ?? "");
         }
         return { row, localizedName, source: "sql" };

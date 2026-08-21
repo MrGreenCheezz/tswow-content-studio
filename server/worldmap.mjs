@@ -21,7 +21,6 @@
 // (материки Kalimdor, Azeroth, Expansion01, Northrend) — по нему они схлопнулись
 // бы в одну зону.
 
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
 import { join } from "node:path";
@@ -30,6 +29,8 @@ import { areaIndex, openDbc } from "./dbc.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { groundAt } from "./terrain.mjs";
 import { extractorPath, hasContent, safePath } from "./textures.mjs";
+import { runProcess } from "./proc.mjs";
+import { run as runJob } from "./jobs.mjs";
 
 /** Размер видимой части карты зоны в пикселях (WorldMapDetailFrame в FrameXML). */
 export const MAP_WIDTH = 1002;
@@ -225,17 +226,19 @@ function clamp(value) {
  * картинка зависит только от клиента, и две строки WorldMapArea с одной папкой
  * (обе арены Серебряного Турнира) честно делят один файл.
  * @param {number} id номер строки WorldMapArea
- * @returns {string} путь к PNG на диске
+ * @returns {Promise<string>} путь к PNG на диске
  * @throws {Error} с понятным текстом, если зоны нет или картинку собрать не из чего
  */
-export function zoneTile(id) {
+export async function zoneTile(id) {
     const zone = zoneById(id);
     if (!zone) throw new Error(`Зоны с номером ${id} нет среди карт мира.`);
     if (!zone.file || !safePath(zone.file)) throw new Error(`У зоны «${zone.name}» негодное имя папки с картой: «${zone.file}».`);
 
     const target = join(CACHE_ROOT, `${zone.file.toLowerCase()}.png`);
     if (hasContent(target)) return target;
-    buildZonePng(zone, target);
+    // Ключ по папке, а не по номеру: две строки WorldMapArea (обе арены
+    // Серебряного Турнира) делят одну картинку — и должны делить одну работу.
+    await runJob(`worldmap:${zone.file.toLowerCase()}`, `Карта зоны «${zone.name}»`, (report) => buildZonePng(zone, target, report));
     return target;
 }
 
@@ -256,7 +259,7 @@ function converterPath() {
  * Своя временная папка на каждую зону — общую (как в m2.mjs) чистят в начале и в
  * конце работы, и два одновременных запроса вынесли бы файлы друг у друга.
  */
-function buildZonePng(zone, target) {
+async function buildZonePng(zone, target, report) {
     const client = detectClientPath();
     const extractor = extractorPath();
     const converter = converterPath();
@@ -269,10 +272,14 @@ function buildZonePng(zone, target) {
     mkdirSync(temp, { recursive: true });
     try {
         const overlays = overlaysFor(zone.id);
-        const prefix = extractPictures(client, extractor, zone, overlays, temp);
+        report?.("распаковка плиток");
+        const prefix = await extractPictures(client, extractor, zone, overlays, temp, report);
         if (!prefix) throw new Error(`В клиенте нет картинки карты для зоны «${zone.name}» (папка Interface\\WorldMap\\${zone.file}).`);
-        convertPictures(converter, temp);
+        report?.("перевод в PNG");
+        await convertPictures(converter, temp, report);
+        report?.check();
 
+        report?.("склейка");
         const canvas = Buffer.alloc(MAP_WIDTH * MAP_HEIGHT * 4);
         let drawn = 0;
         for (let index = 0; index < TILE_COUNT; index++) {
@@ -359,9 +366,9 @@ function overlayTiles(overlay) {
  * <Имя>1_<номер>.blp (в клиенте так же: FrameXML дописывает номер этажа перед
  * номером плитки). Поле DefaultDungeonFloor различать их не помогает — оно нулевое
  * у 103 зон из 105, поэтому спрашиваем оба имени сразу и смотрим, что нашлось.
- * @returns {string} префикс найденной основы («t» или «f»), пустая строка — основы нет
+ * @returns {Promise<string>} префикс найденной основы («t» или «f»), пустая строка — основы нет
  */
-function extractPictures(client, extractor, zone, overlays, temp) {
+async function extractPictures(client, extractor, zone, overlays, temp, report) {
     const folder = `Interface\\WorldMap\\${zone.file}`;
     const lines = [];
     for (let index = 1; index <= TILE_COUNT; index++) {
@@ -373,20 +380,24 @@ function extractPictures(client, extractor, zone, overlays, temp) {
     }
     const list = join(temp, "list.txt");
     writeFileSync(list, lines.join("\n"), "utf8");
-    spawnSync(extractor, [client, temp, list], { windowsHide: true, encoding: "utf8" });
+    await runProcess(extractor, [client, temp, list], { signal: report?.signal });
     return hasContent(join(temp, "t1.blp")) ? "t" : hasContent(join(temp, "f1.blp")) ? "f" : "";
 }
 
 /** BLP → PNG. Конвертер многопоточный: одна битая плитка роняет всю пачку, поэтому добиваем поштучно. */
-function convertPictures(converter, temp) {
+async function convertPictures(converter, temp, report) {
     const names = readdirSync(temp).filter((name) => /\.blp$/i.test(name) && hasContent(join(temp, name)));
     if (names.length === 0) return;
-    const result = spawnSync(converter, names, { cwd: temp, windowsHide: true, encoding: "utf8" });
-    if (result.status === 0) return;
+    const signal = report?.signal;
+    const result = await runProcess(converter, names, { cwd: temp, signal });
+    if (result.code === 0) return;
+    let done = 0;
     for (const name of names) {
+        report?.check();
         if (!hasContent(join(temp, name.replace(/\.blp$/i, ".png")))) {
-            spawnSync(converter, [name], { cwd: temp, windowsHide: true, encoding: "utf8" });
+            await runProcess(converter, [name], { cwd: temp, signal });
         }
+        report?.("перевод в PNG", ++done, names.length);
     }
 }
 

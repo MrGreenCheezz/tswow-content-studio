@@ -368,7 +368,7 @@ describe("модели клиента", { skip: installed ? false : "нет ус
     it("модель существа читается и кэшируется", async () => {
         const { modelMesh } = await import("../server/m2.mjs");
         const { meshCacheInfo } = await import("../server/meshcache.mjs");
-        const mesh = modelMesh("Creature/DRUIDCAT/DruidCat.mdx");
+        const mesh = await modelMesh("Creature/DRUIDCAT/DruidCat.mdx");
         if (!mesh) {
             assert.ok(true, "клиент недоступен — пропускаем");
             return;

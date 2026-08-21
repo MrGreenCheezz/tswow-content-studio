@@ -92,7 +92,8 @@ import { archiveAddonLogic, buildAddon, prepareAddonRename, previewAddon, rename
 import { extractUiTextures, searchUiTextures, uiFileFor, uiTexturesStatus } from "./textures.mjs";
 import { eventList, extractFrameXml, frameXmlStatus, resetFrameXml, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
 import { frameTree, frameTrees, globalStrings } from "./framexml-tree.mjs";
-import { resetTdb } from "./tdb.mjs";
+import { findDump, resetTdb, tdbIndex } from "./tdb.mjs";
+import { cancel as cancelJob, jobs, resetJobs } from "./jobs.mjs";
 import { typecheckModule } from "./validate.mjs";
 import { hasCyrillic, setLanguage, t } from "../shared/i18n.mjs";
 
@@ -242,6 +243,8 @@ function studioState() {
             port: config.port,
             iconsPath: iconFolders()[0] ?? "",
             lang: config.lang === "en" ? "en" : "ru",
+            primaryLocale: config.primaryLocale,
+            locales: config.locales,
         },
         installed,
         datasets: installed ? listDatasets(config.installPath).map(({ id, module, name, hasDbc }) => ({ id, module, name, hasDbc })) : [],
@@ -268,8 +271,12 @@ const ROUTES = [
             if (body.iconsPath !== undefined) patch.iconsPath = body.iconsPath;
             if (body.clientPath !== undefined) patch.clientPath = body.clientPath;
             if (body.lang !== undefined) patch.lang = body.lang === "en" ? "en" : "ru";
-            // Смена только языка не должна сбрасывать тяжёлые кэши справочников
-            const onlyLanguage = Object.keys(patch).every((key) => key === "lang");
+            if (body.primaryLocale !== undefined) patch.primaryLocale = body.primaryLocale;
+            if (body.locales !== undefined) patch.locales = body.locales;
+            // Смена языка (интерфейса или контента) не трогает справочники: сбрасывать
+            // тяжёлые кэши из-за неё — терять минуты на пустом месте.
+            const LANGUAGE_KEYS = new Set(["lang", "primaryLocale", "locales"]);
+            const onlyLanguage = Object.keys(patch).every((key) => LANGUAGE_KEYS.has(key));
             saveConfig(patch);
             if (onlyLanguage) return studioState();
             resetCatalog();
@@ -281,6 +288,9 @@ const ROUTES = [
             resetLookups();
             resetSql();
             resetTdb();
+            // Идущие распаковки были про прежний датасет или клиент — их результат
+            // теперь не про то, о чём спрашивали.
+            resetJobs();
             resetSpellInfo();
             // Карты зон и рельеф тоже из датасета: без сброса студия показывала бы
             // зоны и высоты прежнего.
@@ -393,6 +403,21 @@ const ROUTES = [
         path: /^\/api\/worldmap\/locate$/,
         handle: (_match, _request, url) =>
             zoneAtWorld(Number(url.searchParams.get("map")), Number(url.searchParams.get("x")), Number(url.searchParams.get("y"))) ?? { zone: 0 },
+    },
+    {
+        // Что студия делает прямо сейчас: распаковка карт, разбор моделей, индекс дампа.
+        // Полоса состояния в шапке опрашивает этот маршрут, пока есть работа.
+        method: "GET",
+        path: /^\/api\/jobs$/,
+        handle: () => ({ jobs: jobs() }),
+    },
+    {
+        method: "POST",
+        path: /^\/api\/jobs\/cancel$/,
+        handle: async (_match, request) => {
+            const body = await readBody(request);
+            return { ok: cancelJob(String(body.key ?? "")) };
+        },
     },
     {
         // Первый запуск: что распаковывается прямо сейчас и что осталось.
@@ -763,7 +788,9 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName };
     },
 ];
 
-function serveStatic(request, response, url) {
+// Карты зон и текстуры моделей распаковываются по первому запросу, а распаковка
+// теперь асинхронная — значит, и отдача статики тоже.
+async function serveStatic(request, response, url) {
     // Картинка иконки: /icons/spell_fire_flamebolt.png. Номер тоже понимаем —
     // так лежали PNG в старых наборах (<id>.png), и ссылки на них ещё встречаются.
     const iconMatch = /^\/icons\/(.+)\.png$/.exec(url.pathname);
@@ -786,7 +813,7 @@ function serveStatic(request, response, url) {
     if (url.pathname.startsWith("/worldmap/")) {
         let file = "";
         try {
-            file = zoneTile(Number(url.pathname.slice("/worldmap/".length).replace(/\.png$/i, "")));
+            file = await zoneTile(Number(url.pathname.slice("/worldmap/".length).replace(/\.png$/i, "")));
         } catch {
             file = "";
         }
@@ -802,7 +829,7 @@ function serveStatic(request, response, url) {
     if (url.pathname.startsWith("/model-texture/")) {
         let file = "";
         try {
-            file = textureFile(decodeURIComponent(url.pathname.slice("/model-texture/".length)).replace(/\//g, "\\"));
+            file = await textureFile(decodeURIComponent(url.pathname.slice("/model-texture/".length)).replace(/\//g, "\\"));
         } catch {
             file = "";
         }
@@ -869,7 +896,7 @@ async function handle(request, response) {
     response.studioLanguage = loadConfig().lang === "en" || request.headers["x-studio-lang"] === "en" ? "en" : "ru";
 
     if (!url.pathname.startsWith("/api/")) {
-        if (serveStatic(request, response, url)) return;
+        if (await serveStatic(request, response, url)) return;
         response.writeHead(404).end("Not found");
         return;
     }
@@ -953,6 +980,13 @@ function start() {
                 firstRunOnStart();
             } catch (error) {
                 console.warn(`[студия] первый запуск: ${error.message}`);
+            }
+            // Индекс офлайн-дампа собирается пару секунд. Раньше эти секунды ждал
+            // первый же поиск по предметам; теперь они проходят до того, как спросят.
+            try {
+                if (findDump()) tdbIndex().catch(() => {});
+            } catch {
+                /* дампа нет — искать будем в живой базе */
             }
         }, 50);
     });

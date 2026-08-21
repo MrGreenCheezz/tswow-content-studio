@@ -10,7 +10,6 @@
 // модели: заголовок .m2 хранит список файлов текстур.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { installPaths, STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
@@ -18,6 +17,8 @@ import { hasContent, safePath } from "./textures.mjs";
 import { modelMeshAny } from "./m2.mjs";
 import { wmoMesh } from "./wmo.mjs";
 import { characterTextures, raceByFolder } from "./charsections.mjs";
+import { runProcess } from "./proc.mjs";
+import { run as runJob } from "./jobs.mjs";
 
 const CACHE_ROOT = join(STUDIO_ROOT, "cache", "models");
 const TEMP_ROOT = join(STUDIO_ROOT, "cache", "models.tmp");
@@ -41,41 +42,78 @@ function tools() {
 }
 
 /**
- * Достаёт файлы из архивов клиента во временную папку.
- * @param {Array<{out: string, path: string}>} wanted плоское имя → путь в клиенте
+ * Своя папка на каждую распаковку: запуск распаковщика больше не блокирует
+ * поток, значит два запроса идут внахлёст и общая папка их бы перемешала.
  */
-function extract(wanted) {
-    const client = detectClientPath();
-    const { extractor } = tools();
-    if (!client || !existsSync(extractor) || wanted.length === 0) return false;
-    rmSync(TEMP_ROOT, { recursive: true, force: true });
-    mkdirSync(TEMP_ROOT, { recursive: true });
-    const list = join(TEMP_ROOT, "list.txt");
-    writeFileSync(list, wanted.map((entry) => `${entry.out}\t${entry.path}`).join("\n"), "utf8");
-    const result = spawnSync(extractor, [client, TEMP_ROOT, list], { windowsHide: true, encoding: "utf8" });
-    return result.status === 0 || readdirSync(TEMP_ROOT).length > 1;
+let tempCounter = 0;
+function newTemp() {
+    // Первая распаковка за запуск убирает мусор от прошлого: своих папок у нас
+    // ещё нет, а от оборванного запуска они могли остаться.
+    if (tempCounter === 0) rmSync(TEMP_ROOT, { recursive: true, force: true });
+    tempCounter += 1;
+    const dir = join(TEMP_ROOT, `${process.pid}-${tempCounter}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    return dir;
 }
 
-/** Текстура клиента → PNG в кэше студии; возвращает путь к файлу или пустую строку. */
-export function textureFile(clientPath) {
+/** Имя файла без папок: этого хватает, чтобы узнать текстуру в полосе состояния. */
+function shortName(path) {
+    const text = String(path);
+    return text.slice(text.lastIndexOf("\\") + 1);
+}
+
+/**
+ * Достаёт файлы из архивов клиента во временную папку.
+ * @param {Array<{out: string, path: string}>} wanted плоское имя → путь в клиенте
+ * @returns {Promise<string>} папка с распакованным; пустая строка — не вышло
+ */
+async function extract(wanted, signal) {
+    const client = detectClientPath();
+    const { extractor } = tools();
+    if (!client || !existsSync(extractor) || wanted.length === 0) return "";
+    const temp = newTemp();
+    const list = join(temp, "list.txt");
+    writeFileSync(list, wanted.map((entry) => `${entry.out}\t${entry.path}`).join("\n"), "utf8");
+    const result = await runProcess(extractor, [client, temp, list], { signal });
+    // Распаковщик ругается на любой ненайденный файл, а нам довольно и одного:
+    // список путей у вещей заведомо с запасом. Кроме list.txt в папке — добыча.
+    if (result.code === 0 || readdirSync(temp).length > 1) return temp;
+    rmSync(temp, { recursive: true, force: true });
+    return "";
+}
+
+/**
+ * Текстура клиента → PNG в кэше студии.
+ * @returns {Promise<string>} путь к файлу или пустая строка
+ */
+export async function textureFile(clientPath) {
     const clean = String(clientPath ?? "").replace(/\//g, "\\");
     if (!clean || !safePath(clean)) return "";
     const target = join(CACHE_ROOT, `${flatName(clean)}.png`);
     if (hasContent(target)) return target;
 
-    const out = `${flatName(clean)}.blp`;
-    if (!extract([{ out, path: clean.replace(/\.(png)$/i, ".blp") }])) return "";
-    const blp = join(TEMP_ROOT, out);
-    if (!hasContent(blp)) return "";
-    const { converter } = tools();
-    if (!existsSync(converter)) return "";
-    spawnSync(converter, [out], { cwd: TEMP_ROOT, windowsHide: true });
-    const png = join(TEMP_ROOT, out.replace(/\.blp$/i, ".png"));
-    if (!hasContent(png)) return "";
-    mkdirSync(CACHE_ROOT, { recursive: true });
-    renameSync(png, target);
-    rmSync(TEMP_ROOT, { recursive: true, force: true });
-    return target;
+    // Одна и та же шкура просится сразу из нескольких мест страницы: очередь
+    // сводит эти просьбы в одну распаковку.
+    return runJob(`texture:${clean.toLowerCase()}`, `Текстура ${shortName(clean)}`, async (report) => {
+        const out = `${flatName(clean)}.blp`;
+        const temp = await extract([{ out, path: clean.replace(/\.(png)$/i, ".blp") }], report.signal);
+        if (!temp) return "";
+        try {
+            if (!hasContent(join(temp, out))) return "";
+            const { converter } = tools();
+            if (!existsSync(converter)) return "";
+            report.check();
+            await runProcess(converter, [out], { cwd: temp, signal: report.signal });
+            const png = join(temp, out.replace(/\.blp$/i, ".png"));
+            if (!hasContent(png)) return "";
+            mkdirSync(CACHE_ROOT, { recursive: true });
+            renameSync(png, target);
+            return target;
+        } finally {
+            rmSync(temp, { recursive: true, force: true });
+        }
+    });
 }
 
 /**
@@ -83,21 +121,23 @@ export function textureFile(clientPath) {
  * Заголовок 3.3.5: magic "MD20", дальше по смещениям число и позиция блока текстур,
  * каждая запись — тип, флаги, длина и смещение имени файла.
  */
-function modelTextures(clientPath) {
+async function modelTextures(clientPath) {
     const model = String(clientPath ?? "").replace(/\//g, "\\").replace(/\.(mdx|m2)$/i, ".m2");
     if (!model || !safePath(model)) return [];
-    const out = `${flatName(model)}.m2`;
-    if (!extract([{ out, path: model }])) return [];
-    const file = join(TEMP_ROOT, out);
-    if (!hasContent(file)) return [];
-
-    let data;
-    try {
-        data = readFileSync(file);
-    } catch {
-        return [];
-    }
-    rmSync(TEMP_ROOT, { recursive: true, force: true });
+    const data = await runJob(`model-textures:${model.toLowerCase()}`, `Модель ${shortName(model)}`, async (report) => {
+        const out = `${flatName(model)}.m2`;
+        const temp = await extract([{ out, path: model }], report.signal);
+        if (!temp) return null;
+        try {
+            const file = join(temp, out);
+            return hasContent(file) ? readFileSync(file) : null;
+        } catch {
+            return null;
+        } finally {
+            rmSync(temp, { recursive: true, force: true });
+        }
+    });
+    if (!data) return [];
     if (data.length < 80 || data.toString("latin1", 0, 4) !== "MD20") return [];
 
     // Смещения полей заголовка M2 (WotLK): имя модели, потом блоки; текстуры — 20-е поле.
@@ -215,7 +255,7 @@ export async function modelInfo(kind, displayId) {
     const row = findRow(display, id);
     if (row < 0) return { model: "", textures: [], note: "Такого внешнего вида нет в списке моделей объектов." };
     const model = display.string(row, "ModelName");
-    return { model, textures: model ? modelTextures(model) : [] };
+    return { model, textures: model ? await modelTextures(model) : [] };
 }
 
 /**
@@ -249,7 +289,7 @@ export async function modelMeshInfo(kind, displayId) {
     const info = await modelInfo(kind, displayId);
     if (!info.model) return { ...info, mesh: null };
     // Крупные объекты — дома, ворота, стены, корабли — лежат в другом формате.
-    const mesh = /\.wmo$/i.test(info.model) ? wmoMesh(info.model) : modelMeshAny(info.candidates ?? [info.model]);
+    const mesh = /\.wmo$/i.test(info.model) ? wmoMesh(info.model) : await modelMeshAny(info.candidates ?? [info.model]);
     if (!mesh) return { ...info, mesh: null, note: info.note || "Модель не удалось разобрать — показаны только её текстуры." };
 
     // Своих текстур у модели может не быть (существа, вещи): подставляем из DBC.

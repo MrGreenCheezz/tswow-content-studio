@@ -3,10 +3,10 @@
 // Используется компилятор TypeScript из самой инсталяции tswow, поэтому
 // проверка идёт против тех же типов, с которыми потом будет собираться модуль.
 
-import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installPaths } from "./config.mjs";
+import { runProcess } from "./proc.mjs";
 import { modulePath } from "./project.mjs";
 
 /** Подсказки к типичным ошибкам компиляции — на понятном языке. */
@@ -50,22 +50,6 @@ function locateEntity(file, line) {
         /* файл мог быть удалён между сборкой и проверкой */
     }
     return "";
-}
-
-function runProcess(command, args, options) {
-    return new Promise((resolve) => {
-        const child = spawn(command, args, { ...options, windowsHide: true });
-        let stdout = "";
-        let stderr = "";
-        child.stdout?.on("data", (chunk) => {
-            stdout += chunk.toString();
-        });
-        child.stderr?.on("data", (chunk) => {
-            stderr += chunk.toString();
-        });
-        child.on("error", (error) => resolve({ code: -1, stdout, stderr: `${stderr}${error.message}` }));
-        child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
-    });
 }
 
 const ERROR_LINE = /^(.+?)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/;

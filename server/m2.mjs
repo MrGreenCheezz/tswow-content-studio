@@ -16,8 +16,43 @@ import { STUDIO_ROOT } from "./config.mjs";
 import { detectClientPath } from "./icons.mjs";
 import { hasContent, safePath } from "./textures.mjs";
 import { cachedMesh, storeMesh } from "./meshcache.mjs";
+import { runProcess } from "./proc.mjs";
+import { run as runJob } from "./jobs.mjs";
 
 const TEMP_ROOT = join(STUDIO_ROOT, "cache", "m2.tmp");
+
+/**
+ * Своя папка на каждую распаковку. Раньше все запросы делили одну, и это было
+ * безопасно: распаковщик запускался через spawnSync, так что пока он работал,
+ * второму запросу всё равно было не подойти. Теперь запуск асинхронный, и общая
+ * папка означала бы, что два запроса выносят файлы друг у друга.
+ */
+let tempCounter = 0;
+function newTemp() {
+    // Первая распаковка за запуск убирает мусор от прошлого: своих папок у нас
+    // ещё нет, а от оборванного запуска они могли остаться.
+    if (tempCounter === 0) rmSync(TEMP_ROOT, { recursive: true, force: true });
+    tempCounter += 1;
+    const dir = join(TEMP_ROOT, `${process.pid}-${tempCounter}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    return dir;
+}
+
+/** Строка списка для mpqextractor: «плоскоеИмя.расширение<таб>путь в клиенте». */
+function listLine(path) {
+    return `${flatName(path)}${path.slice(path.lastIndexOf("."))}\t${path}`;
+}
+
+/** Что из заказанного действительно распаковалось: путь в клиенте → содержимое файла. */
+function collect(temp, paths) {
+    const found = new Map();
+    for (const path of paths) {
+        const file = join(temp, `${flatName(path)}${path.slice(path.lastIndexOf("."))}`);
+        if (hasContent(file)) found.set(path, readFileSync(file));
+    }
+    return found;
+}
 
 /** Смещения полей заголовка M2 (версия 264, WotLK). */
 const HEADER = {
@@ -42,23 +77,43 @@ function flatName(path) {
         .join("__");
 }
 
-/** Достаёт файлы клиента во временную папку; ключ — плоское имя. */
+/**
+ * Достаёт файлы клиента во временную папку.
+ * @returns {Promise<Map<string, Buffer>|null>} путь в клиенте → содержимое файла
+ */
+export async function extractClientFiles(paths, { signal } = {}) {
+    const client = detectClientPath();
+    const extractor = join(STUDIO_ROOT, "tools", "mpqextractor.exe");
+    if (!client || !existsSync(extractor) || paths.length === 0) return null;
+    const temp = newTemp();
+    try {
+        const list = join(temp, "list.txt");
+        writeFileSync(list, paths.map(listLine).join("\n"), "utf8");
+        await runProcess(extractor, [client, temp, list], { signal });
+        return collect(temp, paths);
+    } finally {
+        rmSync(temp, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Синхронный вариант — остался ради wmo.mjs: постройки разбираются там без
+ * обещаний, а перевод wmoMesh() на асинхронность — правка в другом файле.
+ * Всё остальное в студии ходит через extractClientFiles().
+ */
 export function extractFiles(paths) {
     const client = detectClientPath();
     const extractor = join(STUDIO_ROOT, "tools", "mpqextractor.exe");
     if (!client || !existsSync(extractor) || paths.length === 0) return null;
-    rmSync(TEMP_ROOT, { recursive: true, force: true });
-    mkdirSync(TEMP_ROOT, { recursive: true });
-    const list = join(TEMP_ROOT, "list.txt");
-    writeFileSync(list, paths.map((path) => `${flatName(path)}${path.slice(path.lastIndexOf("."))}\t${path}`).join("\n"), "utf8");
-    spawnSync(extractor, [client, TEMP_ROOT, list], { windowsHide: true, encoding: "utf8" });
-    const found = new Map();
-    for (const path of paths) {
-        const file = join(TEMP_ROOT, `${flatName(path)}${path.slice(path.lastIndexOf("."))}`);
-        if (hasContent(file)) found.set(path, readFileSync(file));
+    const temp = newTemp();
+    try {
+        const list = join(temp, "list.txt");
+        writeFileSync(list, paths.map(listLine).join("\n"), "utf8");
+        spawnSync(extractor, [client, temp, list], { windowsHide: true, encoding: "utf8" });
+        return collect(temp, paths);
+    } finally {
+        rmSync(temp, { recursive: true, force: true });
     }
-    rmSync(TEMP_ROOT, { recursive: true, force: true });
-    return found;
 }
 
 function readArray(data, at) {
@@ -74,7 +129,7 @@ function modelPathOf(value) {
 /**
  * Геометрия модели для предпросмотра.
  * @param {string} modelPath путь в клиенте (.mdx из DBC тоже подойдёт)
- * @returns {{positions: number[], normals: number[], uvs: number[], parts: Array, textures: string[], bounds: object}|null}
+ * @returns {Promise<{positions: number[], normals: number[], uvs: number[], parts: Array, textures: string[], bounds: object}|null>}
  */
 export function modelMesh(modelPath) {
     return modelMeshAny([modelPath]);
@@ -86,7 +141,7 @@ export function modelMesh(modelPath) {
  * щиты), а в DBC записано одно голое имя файла. Распаковка идёт одним заходом.
  * @param {string[]} candidates
  */
-export function modelMeshAny(candidates) {
+export async function modelMeshAny(candidates) {
     const models = (Array.isArray(candidates) ? candidates : [candidates]).map(modelPathOf).filter(Boolean);
     if (models.length === 0) return null;
     // Разобранное уже лежит рядом: в кэш попадает только тот путь, который нашёлся,
@@ -95,14 +150,25 @@ export function modelMeshAny(candidates) {
         const cached = cachedMesh(model);
         if (cached) return cached;
     }
-    // Вид модели лежит отдельным файлом: <модель без .m2>00.skin
-    const skinOf = (model) => `${model.slice(0, -3)}00.skin`;
-    const files = extractFiles(models.flatMap((model) => [model, skinOf(model)]));
-    for (const model of models) {
-        const mesh = meshOf(model, files?.get(model), files?.get(skinOf(model)));
-        if (mesh) return storeMesh(model, mesh);
-    }
-    return null;
+    // Ключ задачи — весь набор кандидатов: у вещи их полдюжины, распаковка всё
+    // равно идёт одним заходом, и делить её на отдельные задачи нечего.
+    return runJob(`model:${models.join("|").toLowerCase()}`, `Модель ${shortName(models[0])}`, async (report) => {
+        // Вид модели лежит отдельным файлом: <модель без .m2>00.skin
+        const skinOf = (model) => `${model.slice(0, -3)}00.skin`;
+        const files = await extractClientFiles(models.flatMap((model) => [model, skinOf(model)]), { signal: report.signal });
+        report.check();
+        for (const model of models) {
+            const mesh = meshOf(model, files?.get(model), files?.get(skinOf(model)));
+            if (mesh) return storeMesh(model, mesh);
+        }
+        return null;
+    });
+}
+
+/** Имя файла без папок — этого хватает, чтобы узнать модель в полосе состояния. */
+function shortName(path) {
+    const text = String(path);
+    return text.slice(text.lastIndexOf("\\") + 1);
 }
 
 /** Разбор уже распакованных файлов модели и её вида. */

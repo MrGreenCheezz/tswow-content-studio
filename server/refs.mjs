@@ -10,6 +10,8 @@
 // которых этот файл ничего не знает.
 
 import { isLocalRef, KINDS } from "../shared/model.mjs";
+import { locText } from "../shared/locales.mjs";
+import { loadConfig } from "./config.mjs";
 import { listAllEntities } from "./project.mjs";
 
 /** Куда именно смотрит ссылка: params.loot[2].item — так человеку понятно, что править. */
@@ -35,9 +37,9 @@ function walk(value, visit, path = [], depth = 0) {
     for (const [key, item] of Object.entries(value)) walk(item, visit, [...path, key], depth + 1);
 }
 
-/** Подпись записи для сообщения человеку. */
+/** Подпись записи для сообщения человеку — на любом заполненном языке. */
 function labelOf(entity) {
-    return entity?.name?.ru || entity?.name?.en || entity?.id || "";
+    return locText(entity?.name, loadConfig().primaryLocale) || entity?.id || "";
 }
 
 /**

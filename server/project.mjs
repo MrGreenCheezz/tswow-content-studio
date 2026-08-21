@@ -6,8 +6,9 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installPaths } from "./config.mjs";
+import { installPaths, loadConfig } from "./config.mjs";
 import { KINDS, slugify } from "../shared/model.mjs";
+import { locText } from "../shared/locales.mjs";
 import { localizeCode } from "./codegen/emit.mjs";
 
 const STUDIO_MARKER = "content";
@@ -264,7 +265,9 @@ export function saveEntity(moduleName, entity) {
     const kind = entity.kind;
     const dir = kindDir(moduleName, kind);
     mkdirSync(dir, { recursive: true });
-    let id = slugify(entity.id || entity.name?.ru || "content");
+    // Имя может быть заполнено на любом языке: у англоязычного русского попросту нет,
+    // а идентификатор ему всё равно нужен.
+    let id = slugify(entity.id || locText(entity.name, loadConfig().primaryLocale) || "content");
     // previousId — под каким именем запись лежит на диске сейчас. Без него смена
     // идентификатора создавала ВТОРУЮ запись, а первая оставалась в модуле и дальше
     // собиралась (в аддоне это выглядело как «каждая сборка делает новое окно»).

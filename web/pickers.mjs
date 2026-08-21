@@ -5,6 +5,7 @@ import { t } from "/shared/i18n.mjs";
 import { helpFor } from "/shared/effect-help.mjs";
 import { debounce, h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
+import { entityLabel } from "./locale.mjs";
 
 // ── Бейдж ссылки: «#133 · Огненный шар ✓» или «#999 · не найдено ⚠» ────────
 
@@ -39,7 +40,7 @@ function resolveReference(kind, id) {
 export function refBadge(kind, id, { empty = "не выбрано" } = {}) {
     if (id && typeof id === "object" && id.local) {
         const own = (localEntities[id.local] ?? []).find((entity) => entity.id === id.id);
-        const node = h("span", { class: `ref-badge ${own ? "ok" : "bad"}`, title: own ? "Запись этого модуля" : "Записи с таким идентификатором в модуле уже нет" }, `★ ${own?.name?.ru || id.id}`);
+        const node = h("span", { class: `ref-badge ${own ? "ok" : "bad"}`, title: own ? "Запись этого модуля" : "Записи с таким идентификатором в модуле уже нет" }, `★ ${own ? entityLabel(own) : id.id}`);
         return node;
     }
     const number = Number(id) || 0;
@@ -79,7 +80,7 @@ export function setLocalEntities(byKind) {
 function localOptions(kind) {
     return (localEntities[kind] ?? []).filter((entity) => !entity.broken && entity.id).map((entity) => ({
         id: { local: kind, id: entity.id },
-        name: entity.name?.ru || entity.id,
+        name: entityLabel(entity),
         local: true,
     }));
 }

@@ -89,5 +89,8 @@ export const api = {
     preview: (module, entity) => request("POST", `/api/modules/${encodeURIComponent(module)}/preview`, { entity }),
     generate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/generate`),
     validate: (module) => request("POST", `/api/modules/${encodeURIComponent(module)}/validate`),
+    // Что студия делает прямо сейчас: распаковка карт, разбор моделей, индекс дампа.
+    jobs: () => request("GET", "/api/jobs"),
+    cancelJob: (key) => request("POST", "/api/jobs/cancel", { key }),
     generated: (module, file) => request("GET", `/api/modules/${encodeURIComponent(module)}/generated?file=${encodeURIComponent(file)}`),
 };

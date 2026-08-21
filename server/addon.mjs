@@ -7,13 +7,13 @@
 // инсталяции tswow по addon/tsconfig.json (тот же конфиг, что пишет tswow
 // при `build addon`).
 
-import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { emitAddonScreen, emitBlizzardTweaks, emitLogicStub, variableName } from "./codegen/addon.mjs";
 import { localizeCode } from "./codegen/emit.mjs";
 import { BLIZZARD_FRAMES } from "../shared/ui-model.mjs";
 import { installPaths } from "./config.mjs";
+import { runProcess } from "./proc.mjs";
 import { listEntities, modulePath } from "./project.mjs";
 import { defaultScreen, pascalCase } from "../shared/ui-model.mjs";
 
@@ -340,18 +340,6 @@ export function buildAddon(moduleName) {
     if (!existsSync(join(root, "global.d.ts")) && existsSync(globalTypes)) copyFileSync(globalTypes, join(root, "global.d.ts"));
 
     return { files, warnings, created, directory: generated, screens: screens.map((screen) => ({ id: screen.entity.id, screenName: screen.screenName, variable: variableName(screen.screenName) })) };
-}
-
-function runProcess(command, args, options) {
-    return new Promise((resolve) => {
-        const child = spawn(command, args, { ...options, windowsHide: true });
-        let stdout = "";
-        let stderr = "";
-        child.stdout?.on("data", (chunk) => (stdout += chunk.toString()));
-        child.stderr?.on("data", (chunk) => (stderr += chunk.toString()));
-        child.on("error", (error) => resolve({ code: -1, stdout, stderr: `${stderr}${error.message}` }));
-        child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
-    });
 }
 
 const ERROR_LINE = /^(.+?)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/;
