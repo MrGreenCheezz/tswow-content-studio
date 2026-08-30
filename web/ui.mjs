@@ -129,29 +129,53 @@ export function toast(message, kind = "") {
  * Модальное окно. Возвращает промис с результатом (или undefined при отмене).
  * body(close) должен вернуть содержимое.
  */
+let modalSequence = 0;
+
 export function modal({ title, body, footer, width }) {
     return new Promise((resolve) => {
         const root = document.getElementById("modal-root");
+        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const titleId = `studio-modal-title-${++modalSequence}`;
         // Окна умеют стоять стопкой (карточка заклинания поверх выбора заклинания):
         // закрывается только своё, Escape — верхнее.
         let backdrop;
         const close = (result) => {
             backdrop?.remove();
             document.removeEventListener("keydown", onKey);
+            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
             resolve(result);
         };
         const onKey = (event) => {
-            if (event.key === "Escape" && root.lastElementChild === backdrop) close(undefined);
+            if (root.lastElementChild !== backdrop) return;
+            if (event.key === "Escape") return close(undefined);
+            if (event.key !== "Tab") return;
+
+            const focusable = [...dialog.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter(
+                (element) => element.getClientRects().length > 0,
+            );
+            if (!focusable.length) {
+                event.preventDefault();
+                return dialog.focus({ preventScroll: true });
+            }
+            const first = focusable[0];
+            const last = focusable.at(-1);
+            if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+                event.preventDefault();
+                last.focus({ preventScroll: true });
+            } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+                event.preventDefault();
+                first.focus({ preventScroll: true });
+            }
         };
         document.addEventListener("keydown", onKey);
 
         const dialog = h(
             "div",
-            { class: "modal", style: width ? { width } : undefined },
+            { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabindex: "-1", style: width ? { width } : undefined },
             h(
                 "header",
                 {},
-                h("div", { class: "grow" }, title),
+                h("div", { class: "grow", id: titleId }, title),
                 h("button", { class: "btn small ghost", onClick: () => close(undefined) }, "Закрыть"),
             ),
             h("div", { class: "body" }, body(close)),
@@ -169,6 +193,7 @@ export function modal({ title, body, footer, width }) {
             dialog,
         );
         root.append(backdrop);
+        (dialog.querySelector("button:not(:disabled)") ?? dialog).focus({ preventScroll: true });
     });
 }
 

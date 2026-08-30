@@ -1,7 +1,7 @@
 // Точка входа интерфейса студии.
 
 import { api } from "./api.mjs";
-import { renderFields } from "./forms.mjs";
+import { applyFieldDiagnostics, renderFields } from "./forms.mjs";
 import { renderGenericEditor, renderRegistrySelect } from "./generic.mjs";
 import { ensureScreen, renderDesigner } from "./designer.mjs";
 import { defaultScreen, pascalCase } from "/shared/ui-model.mjs";
@@ -14,6 +14,7 @@ import { clearLocal, loadLocal, savedAtLabel, saveLocal } from "./autosave.mjs";
 import { entityLabel, entityName, formLocales, matchesName, primaryLocale, setLocaleConfig, withPrimary } from "./locale.mjs";
 import { LOCALES } from "/shared/locales.mjs";
 import { LANGUAGES, getLanguage, setLanguage, t } from "/shared/i18n.mjs";
+import { diagnosticCounts, diagnosticsFromLegacy, normalizeDiagnostics } from "/shared/diagnostics.mjs";
 
 /**
  * Язык интерфейса: из настроек студии (studio.config.json → lang). Английский словарь
@@ -37,11 +38,16 @@ async function initLanguage(config) {
 
 /** Переключить язык: сохраняем в настройках и перезагружаем страницу (перерисовать всё дешевле так). */
 async function switchLanguage(language) {
+    if (!(await guardDraftNavigation())) return;
+    const operation = beginOperation();
+    if (operation === null) return;
     try {
         await api.saveConfig({ lang: language });
         location.reload();
     } catch (error) {
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 
@@ -60,8 +66,12 @@ const state = {
     // Под каким идентификатором открытая запись лежит на диске (пусто — ещё не сохранена).
     // Нужен, чтобы смена идентификатора переносила запись, а не плодила копии.
     savedId: "",
-    preview: { code: "", warnings: [] },
+    preview: { code: "", warnings: [], diagnostics: [] },
     validation: null,
+    diagnostics: [],
+    problemsOpen: false,
+    draftRevision: 0,
+    validatedRevision: null,
     busy: false,
     showPreviewOnNarrow: false,
     spellNames: new Map(),
@@ -70,6 +80,109 @@ const state = {
     // и никогда не подставляется молча — см. web/autosave.mjs.
     pendingDraft: null,
 };
+
+/**
+ * Долгие действия редактора должны быть одиночными: второй клик не должен
+ * запускать параллельное сохранение или сборку и потом освобождать busy раньше
+ * первой операции. Токен принадлежит конкретному владельцу lock.
+ */
+function createOperationLock() {
+    let active = null;
+    let sequence = 0;
+    const isCurrent = (token) => token !== null && active === token;
+    return {
+        begin() {
+            if (active !== null) return null;
+            active = ++sequence;
+            return active;
+        },
+        isCurrent,
+        end(token) {
+            if (!isCurrent(token)) return false;
+            active = null;
+            return true;
+        },
+    };
+}
+
+const operationLock = createOperationLock();
+let entityReloadSequence = 0;
+
+function beginOperation() {
+    const token = operationLock.begin();
+    if (token === null) return null;
+    state.busy = true;
+    render();
+    // busy должен блокировать не только кнопки действий: иначе можно изменить
+    // форму между snapshot и ответом сервера, пока save/build ещё выполняется.
+    for (const control of root.querySelectorAll("input,select,textarea,button")) control.disabled = true;
+    return token;
+}
+
+function finishOperation(token) {
+    if (!operationLock.end(token)) return;
+    state.busy = false;
+    render();
+}
+
+/** Контекст ответа всё ещё принадлежит открытому модулю/черновику? */
+function draftContextIsCurrent(moduleName, revision, kind, id) {
+    if (state.module !== moduleName || state.draftRevision !== revision) return false;
+    if (kind !== undefined && state.draft?.kind !== kind) return false;
+    if (id !== undefined && state.draft?.id !== id) return false;
+    return true;
+}
+
+/** Canonical diagnostics from new responses plus a temporary adapter for legacy payloads. */
+function canonicalDiagnostics(result, defaults = {}) {
+    return normalizeDiagnostics(diagnosticsFromLegacy(result, defaults));
+}
+
+function diagnosticKey(diagnostic) {
+    const entity = diagnostic.entity ?? {};
+    return [diagnostic.severity, diagnostic.code, diagnostic.message, entity.kind ?? "", entity.id ?? "", diagnostic.path ?? ""].join("\u0000");
+}
+
+/** Preview and module validation can report the same warning; show it once. */
+function visibleDiagnostics() {
+    const result = [];
+    const seen = new Set();
+    for (const diagnostic of normalizeDiagnostics([...(state.diagnostics ?? []), ...(state.preview.diagnostics ?? [])])) {
+        const key = diagnosticKey(diagnostic);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(diagnostic);
+    }
+    return result;
+}
+
+function draftDiagnosticEntity() {
+    if (!state.draft?.kind || !state.draft?.id) return null;
+    return { kind: state.draft.kind, id: String(state.draft.id), label: entityLabel(state.draft) };
+}
+
+/** REQUIRED_FIELD diagnostics только открытой записи: чужой blocker нельзя рисовать в этой форме. */
+function draftRequiredFieldDiagnostics() {
+    if (!state.draft?.kind || !state.draft?.id) return [];
+    return visibleDiagnostics().filter((diagnostic) => {
+        const entity = diagnostic.entity;
+        return diagnostic.severity === "blocker" &&
+            diagnostic.code === "REQUIRED_FIELD" &&
+            entity?.kind === state.draft.kind &&
+            String(entity?.id ?? "") === String(state.draft.id);
+    });
+}
+
+/** Не запускать build/validate с уже известным blocker; Save черновика при этом доступен. */
+function showFirstRequiredFieldBlocker() {
+    const first = draftRequiredFieldDiagnostics()[0];
+    if (!first) return false;
+    state.problemsOpen = true;
+    render();
+    setTimeout(() => focusDiagnosticPath(first.path), 0);
+    toast(first.message, "bad");
+    return true;
+}
 
 const RECIPES = Object.fromEntries(Object.entries(KIND_RECIPES).map(([kind, value]) => [kind, value.recipes]));
 
@@ -109,23 +222,58 @@ async function boot() {
 }
 
 async function selectModule(name, { silent = false } = {}) {
-    if (!(await leaveDraft())) return;
-    state.module = name;
-    localStorage.setItem("studio.module", name);
-    state.draft = null;
-    state.savedId = "";
-    state.validation = null;
-    await reloadEntities();
-    // Осталось незавершённое с прошлого раза — предложим вернуться к нему.
-    state.pendingDraft = loadLocal(name);
-    if (!silent) render();
+    if (!(await guardDraftNavigation())) return false;
+    const operation = beginOperation();
+    if (operation === null) return false;
+    try {
+        state.module = name;
+        localStorage.setItem("studio.module", name);
+        state.draft = null;
+        state.savedId = "";
+        state.entities = {};
+        state.problemsOpen = false;
+        invalidateValidation();
+        if (!(await reloadEntities(name))) return false;
+        // Осталось незавершённое с прошлого раза — предложим вернуться к нему.
+        state.pendingDraft = loadLocal(name);
+        if (!silent) render();
+        return true;
+    } catch (error) {
+        toast(`Не удалось загрузить модуль: ${error.message}`, "bad");
+        return false;
+    } finally {
+        finishOperation(operation);
+    }
 }
 
-async function reloadEntities() {
-    if (!state.module) return;
-    const { entities } = await api.entities(state.module);
+/** Вернуться к списку модулей, не выбросив несохранённые правки. */
+async function showAllModules() {
+    if (!(await guardDraftNavigation())) return false;
+    const operation = beginOperation();
+    if (operation === null) return false;
+    try {
+        state.module = "";
+        entityReloadSequence += 1;
+        state.entities = {};
+        state.draft = null;
+        state.savedId = "";
+        state.problemsOpen = false;
+        invalidateValidation();
+        state.preview = { code: "", warnings: [], diagnostics: [] };
+        return true;
+    } finally {
+        finishOperation(operation);
+    }
+}
+
+async function reloadEntities(moduleName = state.module, revision = state.draftRevision) {
+    const requestSequence = ++entityReloadSequence;
+    if (!moduleName) return true;
+    const { entities } = await api.entities(moduleName);
+    if (requestSequence !== entityReloadSequence || !draftContextIsCurrent(moduleName, revision)) return false;
     state.entities = entities;
     setLocalEntities(entities);
+    return true;
 }
 
 // ── Общая отрисовка ─────────────────────────────────────────────────────────
@@ -158,9 +306,14 @@ function render() {
                 h("aside", { class: "sidebar" }, renderSidebar()),
                 h("main", { class: "editor-pane" }, restoreBanner(), renderEditor()),
                 h("section", { class: "preview-pane" }, renderPreview()),
+                renderProblemsCenter(),
             ),
         ),
     );
+    // renderFields умеет ставить marker до mount, но полный render проходит через
+    // сборку нового дерева. Повторная привязка после mount гарантирует, что Save
+    // и другие операции не оставят Problems без соответствующей inline-подсветки.
+    applyFieldDiagnostics(document.querySelector(".editor-pane"), draftRequiredFieldDiagnostics());
 
     const restoreScroll = () => {
         for (const [selector, top] of scroll) {
@@ -184,6 +337,8 @@ function topbar() {
             ? h(
                   "select",
                   {
+                      class: "topbar-module",
+                      disabled: state.busy,
                       onChange: (event) => selectModule(event.target.value),
                       style: { width: "auto", minWidth: "180px" },
                   },
@@ -192,19 +347,140 @@ function topbar() {
                       .map((module) => h("option", { value: module.name, selected: module.name === state.module }, module.name)),
               )
             : null,
-        state.module ? h("button", { class: "btn small ghost", onClick: () => { state.module = ""; render(); } }, "Все модули") : null,
+        state.module ? h("button", { class: "btn small ghost topbar-all", disabled: state.busy, onClick: showAllModules }, "Все модули") : null,
         h("div", { class: "spacer" }),
         state.module
             ? [
-                  h("button", { class: "btn", disabled: state.busy, onClick: generateAll }, "Собрать код модуля"),
-                  h("button", { class: "btn", disabled: state.busy, onClick: validateModule }, "Проверить компиляцию"),
-                  h("button", { class: "btn small ghost", onClick: exportImportMenu, title: "Экспорт и импорт контента модуля" }, "⇅"),
+                  h("button", { class: "btn topbar-generate", disabled: state.busy, onClick: generateAll }, "Собрать код модуля"),
+                  h("button", { class: "btn topbar-check", disabled: state.busy, onClick: validateModule }, "Проверить компиляцию"),
+                  renderProblemsButton(),
+                  h("button", { class: "btn small ghost topbar-transfer", disabled: state.busy, onClick: exportImportMenu, title: "Экспорт и импорт контента модуля" }, "⇅"),
               ]
             : null,
         jobsStrip(),
         h("div", { class: "path", title: state.server.config.installPath }, state.server.config.installPath),
-        h("button", { class: "btn small ghost", title: getLanguage() === "en" ? "Переключить на русский" : "Switch to English", onClick: () => switchLanguage(getLanguage() === "en" ? "ru" : "en") }, getLanguage() === "en" ? "🌐 RU" : "🌐 EN"),
-        h("button", { class: "btn small ghost", onClick: openSettings }, "Настройки"),
+        h("button", { class: "btn small ghost topbar-language", disabled: state.busy, title: getLanguage() === "en" ? "Переключить на русский" : "Switch to English", onClick: () => switchLanguage(getLanguage() === "en" ? "ru" : "en") }, getLanguage() === "en" ? "🌐 RU" : "🌐 EN"),
+        h("button", { class: "btn small ghost topbar-settings", disabled: state.busy, onClick: openSettings }, "Настройки"),
+    );
+}
+
+const PROBLEM_SEVERITY = {
+    blocker: { label: "Блокеры", mark: "!" },
+    warning: { label: "Предупреждения", mark: "▲" },
+    info: { label: "Сведения", mark: "i" },
+};
+
+function closeProblems() {
+    if (!state.problemsOpen) return;
+    state.problemsOpen = false;
+    render();
+}
+
+function renderProblemsButton() {
+    const counts = diagnosticCounts(visibleDiagnostics());
+    return h(
+        "button",
+        {
+            type: "button",
+            class: `btn small ghost topbar-problems ${counts.blocker ? "has-blockers" : ""}`,
+            disabled: state.busy,
+            dataset: { role: "problems-trigger" },
+            "aria-controls": "problems-center",
+            "aria-expanded": String(state.problemsOpen),
+            title: "Открыть ведомость проверки",
+            onClick: () => {
+                state.problemsOpen = !state.problemsOpen;
+                render();
+                if (state.problemsOpen) setTimeout(() => document.getElementById("problems-center")?.focus({ preventScroll: true }), 0);
+            },
+        },
+        h("span", { class: "problems-button-label" }, "Проблемы"),
+        ...["blocker", "warning", "info"].map((severity) =>
+            h(
+                "span",
+                {
+                    class: `problem-counter ${severity}`,
+                    title: `${PROBLEM_SEVERITY[severity].label}: ${counts[severity]}`,
+                    "aria-label": `${PROBLEM_SEVERITY[severity].label}: ${counts[severity]}`,
+                },
+                h("span", { "aria-hidden": "true" }, PROBLEM_SEVERITY[severity].mark),
+                String(counts[severity]),
+            ),
+        ),
+    );
+}
+
+function renderProblemsCenter() {
+    if (!state.problemsOpen || !state.module) return null;
+    const diagnostics = visibleDiagnostics().sort(
+        (left, right) => ["blocker", "warning", "info"].indexOf(left.severity) - ["blocker", "warning", "info"].indexOf(right.severity),
+    );
+    const counts = diagnosticCounts(diagnostics);
+    return h(
+        "div",
+        { class: "problems-layer", dataset: { role: "problems-layer" } },
+        h("button", { type: "button", class: "problems-scrim", "aria-label": "Закрыть ведомость проверки", onClick: closeProblems }),
+        h(
+            "aside",
+            {
+                id: "problems-center",
+                class: "problems-center",
+                role: "region",
+                tabindex: -1,
+                "aria-labelledby": "problems-title",
+                onKeyDown: (event) => {
+                    if (event.key === "Escape") closeProblems();
+                },
+            },
+            h(
+                "header",
+                { class: "problems-head" },
+                h(
+                    "div",
+                    { class: "grow" },
+                    h("div", { id: "problems-title", class: "problems-title" }, "Ведомость проверки"),
+                    h("div", { class: "small muted" }, counts.total ? `Проблем: ${counts.total}` : "Проблем не найдено"),
+                ),
+                h("button", { type: "button", class: "btn small ghost", onClick: closeProblems, "aria-label": "Закрыть" }, "×"),
+            ),
+            h(
+                "div",
+                { class: "problems-list", dataset: { scrollKey: "problems-list" } },
+                diagnostics.length === 0
+                    ? h(
+                          "div",
+                          { class: "problems-empty" },
+                          h("div", { class: "problems-empty-mark", "aria-hidden": "true" }, "✓"),
+                          h("div", {}, "В текущих результатах проверки проблем нет."),
+                          h("div", { class: "small muted" }, "Предупреждения предпросмотра появятся здесь автоматически."),
+                      )
+                    : diagnostics.map((diagnostic) => {
+                          const entity = diagnostic.entity;
+                          const hasEntityRef = Boolean(entity?.kind && entity?.id !== undefined && entity?.id !== null && String(entity.id));
+                          const entityText = entity?.label || (entity?.kind && entity?.id ? `${KINDS[entity.kind]?.one ?? entity.kind} · ${entity.id}` : "");
+                          return h(
+                              "button",
+                              {
+                                  type: "button",
+                                  class: `problem-row ${diagnostic.severity}`,
+                                  disabled: !hasEntityRef,
+                                  dataset: { diagnosticCode: diagnostic.code, problemPath: diagnostic.path },
+                                  title: hasEntityRef ? "Открыть запись и перейти к полю" : "У проблемы нет связанной записи",
+                                  onClick: () => openDiagnostic(diagnostic),
+                              },
+                              h(
+                                  "div",
+                                  { class: "problem-row-head" },
+                                  h("span", { class: "problem-code" }, diagnostic.code),
+                                  entityText ? plain("span", { class: "problem-entity" }, entityText) : h("span", { class: "problem-entity muted" }, "Модуль"),
+                              ),
+                              plain("div", { class: "problem-message" }, diagnostic.message),
+                              diagnostic.hint ? plain("div", { class: "problem-hint" }, diagnostic.hint) : null,
+                              diagnostic.path ? plain("div", { class: "problem-path" }, diagnostic.path) : null,
+                          );
+                      }),
+            ),
+        ),
     );
 }
 
@@ -500,13 +776,13 @@ function recipeLabel(entity) {
 // ── Редактор ────────────────────────────────────────────────────────────────
 
 async function startNew(kind) {
-    if (!(await leaveDraft())) return;
+    if (!(await guardDraftNavigation())) return;
     state.savedId = ""; // новая запись: на диске её ещё нет
     if (kind === "addon") {
         state.draft = { kind, id: "", name: { ru: "", en: "" }, params: { screen: defaultScreen("my-window"), slash: "", packets: { enabled: false, opcodeIn: 0, opcodeOut: 0 } }, enabled: true };
         state.idTouched = false;
         state.dirty = false;
-        state.validation = null;
+        invalidateValidation();
         render();
         return;
     }
@@ -524,7 +800,7 @@ async function startNew(kind) {
         };
         state.idTouched = false;
         state.dirty = false;
-        state.validation = null;
+        invalidateValidation();
         render();
         return;
     }
@@ -544,7 +820,7 @@ async function startNew(kind) {
     };
     state.idTouched = false;
     state.dirty = false;
-    state.validation = null;
+    invalidateValidation();
     render();
     schedulePreview();
 }
@@ -581,14 +857,24 @@ async function openKits() {
             ),
     });
     if (!chosen) return;
+    const operation = beginOperation();
+    if (operation === null) return;
+    const kitModule = state.module;
     try {
         const prefix = prefixInput.value.trim() || chosen.id;
-        const { created } = await api.applyKit(state.module, chosen.id, prefix);
-        await reloadEntities();
-        toast(`Добавлено записей: ${created.length}`, "good");
-        render();
+        const result = await api.applyKit(kitModule, chosen.id, prefix);
+        if (state.module !== kitModule) return;
+        if (reportHasWrites(result.report)) {
+            invalidateValidation();
+            if (!(await reloadEntities(kitModule, state.draftRevision))) return;
+        }
+        await showBatchReport("Результат применения набора", result.report);
+        toast(`Добавлено записей: ${result.created.length}`, reportHasWrites(result.report) ? "good" : undefined);
     } catch (error) {
+        await showBatchReport("Набор не применён", error.payload?.report);
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 
@@ -640,7 +926,8 @@ async function pickFromList(kind, title) {
 }
 
 async function importFromGame(kind) {
-    if (!(await leaveDraft())) return;
+    const importModule = state.module;
+    const importStartRevision = state.draftRevision;
     // Рецепт крафта — это заклинание, поэтому у него свой, привычный выбор.
     const recipe = state.draft?.recipe ?? "";
     const asRecipe = kind === "profession" && recipe === "craft";
@@ -651,8 +938,14 @@ async function importFromGame(kind) {
           : await pickDatabaseEntry(kind, 0);
     if (!picked) return;
     if (picked.local || typeof picked.id === "object") return toast("За основу берётся запись из игры — свои записи и так открываются в списке слева.", "bad");
+    if (state.module !== importModule || state.draftRevision !== importStartRevision) return toast("Контекст записи изменился — импорт отменён", "bad");
+    if (!(await guardDraftNavigation())) return;
+    const operation = beginOperation();
+    if (operation === null) return;
+    const importRevision = state.draftRevision;
     try {
         const { entity } = await api.importEntity(kind, picked.id, asRecipe ? "craft" : recipe);
+        if (!draftContextIsCurrent(importModule, importRevision)) return;
         state.draft = {
             ...entity,
             id: slugify(`${entityName(entity) || kind}-${picked.id}`),
@@ -661,12 +954,15 @@ async function importFromGame(kind) {
         state.savedId = "";
         state.idTouched = false;
         state.dirty = true;
-        state.validation = null;
+        invalidateValidation();
         render();
         schedulePreview();
         toast(entity.note ?? "Черновик создан", "good");
     } catch (error) {
+        if (!draftContextIsCurrent(importModule, importRevision)) return;
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 
@@ -704,6 +1000,42 @@ async function leaveDraft() {
     }
     clearLocal(state.module);
     state.dirty = false;
+    state.draft = null;
+    state.savedId = "";
+    state.idTouched = false;
+    invalidateValidation();
+    state.preview = { code: "", warnings: [] };
+    // Между подтверждённым drop и завершением асинхронного перехода старые
+    // обработчики формы не должны продолжать работать с уже очищенным state.
+    render();
+    return true;
+}
+
+/** Единая точка допуска к действию, которое может заменить текущий черновик. */
+async function guardDraftNavigation(leave = leaveDraft, rerender = render) {
+    if (!(await leave())) {
+        rerender();
+        return false;
+    }
+    return true;
+}
+
+/** Любая правка делает прежний результат проверки неактуальным. */
+function invalidateValidation() {
+    state.draftRevision += 1;
+    state.validation = null;
+    state.validatedRevision = null;
+    const clearDiagnostics = arguments[0]?.clearDiagnostics !== false;
+    state.preview.diagnostics = [];
+    if (clearDiagnostics) state.diagnostics = [];
+}
+
+/** Сохранить проверку только для той версии черновика, на которой её получили. */
+function recordValidation(result, revision = state.draftRevision, defaults = { source: "validation" }) {
+    if (revision !== state.draftRevision) return false;
+    state.validation = { ...result, revision };
+    state.validatedRevision = revision;
+    state.diagnostics = canonicalDiagnostics(result, defaults);
     return true;
 }
 
@@ -728,8 +1060,8 @@ function restoreBanner() {
                 class: "btn small primary",
                 onClick: async () => {
                     const draft = pending.draft;
+                    if (!(await guardDraftNavigation())) return;
                     state.pendingDraft = null;
-                    if (!(await leaveDraft())) return;
                     state.draft = draft;
                     // Запись с таким идентификатором уже на диске — значит, это правка
                     // существующей, а не новая: иначе сохранение создало бы копию.
@@ -737,7 +1069,7 @@ function restoreBanner() {
                     state.savedId = exists ? draft.id : "";
                     state.idTouched = true;
                     state.dirty = true;
-                    state.validation = null;
+                    invalidateValidation();
                     render();
                     schedulePreview();
                 },
@@ -760,15 +1092,91 @@ function restoreBanner() {
 }
 
 async function openEntity(entity) {
-    if (!(await leaveDraft())) return;
+    if (!(await guardDraftNavigation())) return;
+    activateEntity(entity);
+}
+
+/** Открытие сохранённой записи не стирает module diagnostics: по ним переходят серией. */
+function activateEntity(entity) {
+    state.kind = entity.kind;
     state.draft = JSON.parse(JSON.stringify(entity));
     state.draft.params = state.draft.params ?? {};
     state.savedId = state.draft.id ?? "";
     state.idTouched = true;
     state.dirty = false;
-    state.validation = null;
+    invalidateValidation({ clearDiagnostics: false });
     render();
     schedulePreview();
+}
+
+/** JSON Pointer → decoded segments. Invalid input is reported as null, never thrown. */
+function diagnosticPathSegments(path) {
+    if (path === "") return [];
+    if (typeof path !== "string" || !path.startsWith("/")) return null;
+    return path.slice(1).split("/").map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+
+/** Exact field wrapper, then the nearest real segment-prefix (/a never matches /ab). */
+function findDiagnosticPath(path, scope = document.querySelector(".editor-pane")) {
+    const wanted = diagnosticPathSegments(path);
+    if (!scope || !wanted || wanted.length === 0) return null;
+    const anchors = [...scope.querySelectorAll("[data-diagnostic-path]")]
+        .map((node) => ({ node, segments: diagnosticPathSegments(node.dataset.diagnosticPath) }))
+        .filter((entry) => entry.segments);
+    for (let length = wanted.length; length > 0; length--) {
+        const found = anchors.find(({ segments }) => segments.length === length && segments.every((segment, index) => segment === wanted[index]));
+        if (found) return found.node;
+    }
+    return null;
+}
+
+function focusDiagnosticPath(path) {
+    if (!path) {
+        toast("Запись открыта. Эта проблема относится к записи целиком.");
+        return true;
+    }
+    const wrapper = findDiagnosticPath(path);
+    if (!wrapper) {
+        toast(`Запись открыта, но поле ${path} в этой форме не найдено.`, "bad");
+        return false;
+    }
+    for (let node = wrapper; node; node = node.parentElement) {
+        if (node.tagName === "DETAILS") node.open = true;
+    }
+    wrapper.scrollIntoView({ block: "center", inline: "nearest" });
+    const selector = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const control = wrapper.matches(selector) ? wrapper : wrapper.querySelector(selector);
+    control?.focus({ preventScroll: true });
+    wrapper.classList.add("diagnostic-target");
+    setTimeout(() => wrapper.classList.remove("diagnostic-target"), 1800);
+    return true;
+}
+
+async function openDiagnostic(diagnostic) {
+    const ref = diagnostic.entity;
+    if (!ref?.kind || ref?.id === undefined || ref?.id === null || !String(ref.id)) {
+        toast("У этой проблемы нет записи, которую можно открыть.", "bad");
+        return false;
+    }
+    const target = (state.entities[ref.kind] ?? []).find((entity) => String(entity.id) === String(ref.id));
+    if (!target) {
+        toast(`Запись ${ref.kind}/${ref.id} больше не существует в модуле.`, "bad");
+        return false;
+    }
+
+    const alreadyOpen = state.draft?.kind === target.kind && String(state.draft?.id) === String(target.id);
+    if (!alreadyOpen) {
+        if (!(await guardDraftNavigation())) return false;
+        state.showPreviewOnNarrow = false;
+        if (matchMedia("(max-width: 1024px)").matches) state.problemsOpen = false;
+        activateEntity(target);
+    } else {
+        state.showPreviewOnNarrow = false;
+        if (matchMedia("(max-width: 1024px)").matches) state.problemsOpen = false;
+        render();
+    }
+    setTimeout(() => focusDiagnosticPath(diagnostic.path), 0);
+    return true;
 }
 
 /**
@@ -777,6 +1185,7 @@ async function openEntity(entity) {
  * перерисовывать нельзя, иначе поле теряет фокус после первого же символа.
  */
 function onDraftChange(options = {}) {
+    invalidateValidation();
     state.dirty = true;
     if (!state.idTouched) {
         // Идентификатор тянется за названием только у новой, ещё не сохранённой записи.
@@ -789,6 +1198,7 @@ function onDraftChange(options = {}) {
     }
     if (options.silent) {
         updateSaveButton();
+        applyFieldDiagnostics(document.querySelector(".editor-pane"), draftRequiredFieldDiagnostics());
     } else {
         render();
     }
@@ -810,27 +1220,85 @@ function updateSaveButton() {
     if (button) button.textContent = t(state.dirty ? "Сохранить изменения" : "Сохранено");
 }
 
-const schedulePreview = debounce(async () => {
+/** Чистая проверка: ответ разрешён только для последнего запроса и его записи. */
+function previewRequestIsCurrent(requestSequence, snapshot, currentSequence, current) {
+    return requestSequence === currentSequence &&
+        snapshot.module === current.module &&
+        snapshot.kind === current.kind &&
+        snapshot.id === current.id;
+}
+
+let previewRequestSequence = 0;
+
+const schedulePreviewDebounced = debounce(async (requestSequence) => {
     if (!state.draft || !state.module) return;
+    const snapshot = { module: state.module, kind: state.draft.kind, id: state.draft.id };
+    const isCurrent = () => previewRequestIsCurrent(requestSequence, snapshot, previewRequestSequence, {
+        module: state.module,
+        kind: state.draft?.kind,
+        id: state.draft?.id,
+    });
     if (!state.draft.id || (state.draft.kind === "generic" && !state.draft.registry)) {
-        state.preview = { code: "", warnings: [] };
+        if (!isCurrent()) return;
+    state.preview = { code: "", warnings: [] };
         updatePreviewPane();
         return;
     }
     try {
         const result = await api.preview(state.module, state.draft);
-        state.preview = { code: result.code, warnings: result.warnings ?? [] };
+        if (!isCurrent()) return;
+        const diagnostics = canonicalDiagnostics(result, { source: "preview", entity: draftDiagnosticEntity() });
+        state.preview = {
+            code: result.code,
+            warnings: result.warnings ?? diagnostics.filter((diagnostic) => diagnostic.severity !== "info").map((diagnostic) => diagnostic.message),
+            diagnostics,
+        };
     } catch (error) {
-        state.preview = { code: "", warnings: [error.message] };
+        if (!isCurrent()) return;
+        const diagnostics = canonicalDiagnostics(error.payload ?? {}, { source: "preview", entity: draftDiagnosticEntity() });
+        const shownDiagnostics = diagnostics.length
+            ? diagnostics
+            : normalizeDiagnostics([
+                  { severity: "blocker", code: "PREVIEW_FAILED", message: error.message, entity: draftDiagnosticEntity(), path: "", hint: "", source: "preview" },
+              ]);
+        state.preview = {
+            code: error.payload?.code ?? "",
+            warnings: error.payload?.warnings ?? shownDiagnostics.map((diagnostic) => diagnostic.message),
+            diagnostics: shownDiagnostics,
+        };
     }
     updatePreviewPane();
 }, 320);
+
+function schedulePreview() {
+    schedulePreviewDebounced(++previewRequestSequence);
+}
 
 function updatePreviewPane() {
     const pane = document.querySelector(".preview-pane");
     // Предпросмотр перерисовывается после каждой правки формы, а код в нём длинный:
     // без сохранения прокрутки читать его во время работы невозможно.
     if (pane) remount(pane, renderPreview());
+    updateProblemsUi();
+}
+
+/** Preview обновляется без полной перерисовки формы; counters и открытая ведомость — вместе с ним. */
+function updateProblemsUi() {
+    applyFieldDiagnostics(document.querySelector(".editor-pane"), draftRequiredFieldDiagnostics());
+    const trigger = document.querySelector('[data-role="problems-trigger"]');
+    if (trigger) trigger.replaceWith(renderProblemsButton());
+
+    const current = document.querySelector('[data-role="problems-layer"]');
+    const next = renderProblemsCenter();
+    if (!next) {
+        current?.remove();
+        return;
+    }
+    const scrollTop = current?.querySelector(".problems-list")?.scrollTop ?? 0;
+    if (current) current.replaceWith(next);
+    else document.querySelector(".workspace")?.append(next);
+    const list = next.querySelector(".problems-list");
+    if (list) list.scrollTop = scrollTop;
 }
 
 function renderEditor() {
@@ -863,17 +1331,23 @@ function renderEditor() {
         );
     }
 
-    const ctx = { catalog: state.catalog, spellNames: state.spellNames, localEntities: state.entities };
+    const ctx = {
+        catalog: state.catalog,
+        spellNames: state.spellNames,
+        localEntities: state.entities,
+        diagnostics: draftRequiredFieldDiagnostics(),
+    };
 
     const idInput = h("input", {
         type: "text",
         value: state.draft.id ?? "",
         placeholder: "например: fire-arrow",
-        dataset: { role: "entity-id" },
+        dataset: { role: "entity-id", diagnosticPath: "/id" },
     });
     idInput.addEventListener("input", () => {
         state.idTouched = true;
         state.draft.id = slugify(idInput.value);
+        invalidateValidation();
         state.dirty = true;
         updateSaveButton();
         schedulePreview();
@@ -934,6 +1408,7 @@ function renderEditor() {
                 state.draft,
                 onDraftChange,
                 ctx,
+                "",
             ),
             state.draft.kind === "spell" && recipe.id !== "custom"
                 ? h(
@@ -955,7 +1430,7 @@ function renderEditor() {
                 : null,
             h(
                 "div",
-                { class: "field" },
+                { class: "field", dataset: { diagnosticPath: "/id" } },
                 h("label", { class: "title" }, "Идентификатор в модуле"),
                 idInput,
                 h("div", { class: "hint" }, "Уникальное имя внутри модуля. По нему tswow закрепляет за объектом постоянный номер — менять его после сборки не стоит."),
@@ -975,6 +1450,7 @@ function renderEditor() {
                     state.draft.params,
                     onDraftChange,
                     ctx,
+                    "/params",
                 ),
             ),
         ),
@@ -1010,6 +1486,7 @@ function editorActions() {
                 isAddon ? { label: "Проверить аддон (tsc)", onClick: validateAddon } : null,
                 { label: "Дублировать запись", onClick: duplicateDraft },
                 { label: "Скопировать в другой модуль…", onClick: copyToModule },
+                { label: "Где используется…", onClick: openWhereUsed },
                 { label: "История версий…", onClick: openHistory },
                 { separator: true },
                 { label: "Удалить запись", onClick: deleteDraft, danger: true },
@@ -1025,40 +1502,47 @@ async function buildAddon() {
     if (state.dirty && !state.draft?.id) {
         return toast("Сначала укажите название экрана — без него запись не сохранить, и в сборку попадёт прежняя версия", "bad");
     }
+    const operation = beginOperation();
+    if (operation === null) return;
+    const buildModule = state.module;
+    const buildRevision = state.draftRevision;
     try {
-        state.busy = true;
         if (state.dirty && state.draft?.id) {
             const entity = await persistDraft();
+            if (!entity) return;
             if (entity.movedFrom) toast(t("Запись переименована: «{1}» → «{2}»", { 1: entity.movedFrom, 2: entity.id }), "good");
         }
-        const result = await api.buildAddon(state.module);
+        const result = await api.buildAddon(buildModule);
+        if (!draftContextIsCurrent(buildModule, buildRevision)) return;
         toast(`Аддон записан: ${result.files.length} файлов в ${result.directory}`, "good");
         for (const created of result.created ?? []) toast(`Создан файл: ${created}`, "good");
         for (const warning of result.warnings ?? []) toast(warning, "bad");
+        state.diagnostics = canonicalDiagnostics(result, { source: "addon" });
         state.validation = null;
+        state.validatedRevision = null;
     } catch (error) {
         toast(error.message, "bad");
     } finally {
-        state.busy = false;
-        render();
+        finishOperation(operation);
     }
 }
 
 async function validateAddon() {
+    const operation = beginOperation();
+    if (operation === null) return;
+    const validationModule = state.module;
+    const validationRevision = state.draftRevision;
     try {
-        state.busy = true;
-        render();
-        const result = await api.validateAddon(state.module);
-        state.validation = result;
-        toast(result.summary, result.ok ? "good" : "bad");
-        if (!result.ok && !state.showPreviewOnNarrow) {
-            state.showPreviewOnNarrow = true;
-        }
+        const result = await api.validateAddon(validationModule);
+        if (!draftContextIsCurrent(validationModule, validationRevision)) return;
+        const current = recordValidation(result, validationRevision);
+        if (current) toast(result.summary, result.ok ? "good" : "bad");
+        if (current && !result.ok) state.problemsOpen = true;
     } catch (error) {
+        if (!draftContextIsCurrent(validationModule, validationRevision)) return;
         toast(error.message, "bad");
     } finally {
-        state.busy = false;
-        render();
+        finishOperation(operation);
     }
 }
 
@@ -1146,7 +1630,7 @@ function modeSwitch(kind, onChange) {
 
     return h(
         "div",
-        { class: "field", style: { marginBottom: "10px" } },
+        { class: "field", dataset: { diagnosticPath: "/mode" }, style: { marginBottom: "10px" } },
         h(
             "div",
             { class: "chip-row" },
@@ -1163,7 +1647,7 @@ function modeSwitch(kind, onChange) {
                 onChange();
             }),
         ),
-        modify ? target : null,
+        modify ? h("div", { dataset: { diagnosticPath: "/target" } }, target) : null,
         modify
             ? h(
                   "label",
@@ -1205,7 +1689,7 @@ function renderGenericEntity(idInput, ctx) {
 
     const modeToggle = h(
         "div",
-        { class: "chip-row", style: { marginBottom: "10px" } },
+        { class: "chip-row", dataset: { diagnosticPath: "/mode" }, style: { marginBottom: "10px" } },
         h(
             "button",
             {
@@ -1242,7 +1726,7 @@ function renderGenericEntity(idInput, ctx) {
         });
         return h(
             "div",
-            { class: "field" },
+            { class: "field", dataset: { diagnosticPath: "/target" } },
             h("label", { class: "title" }, "Какую запись меняем"),
             h(
                 "div",
@@ -1279,7 +1763,7 @@ function renderGenericEntity(idInput, ctx) {
             modeToggle,
             h(
                 "div",
-                { class: "field" },
+                { class: "field", dataset: { diagnosticPath: "/registry" } },
                 renderRegistrySelect(state.registries, state.draft.registry, (name) => {
                     state.draft.registry = name;
                     state.draft.params = { createExtra: {}, values: {}, lists: {}, effectOverrides: [] };
@@ -1300,7 +1784,7 @@ function renderGenericEntity(idInput, ctx) {
             !modify && registry?.createKind === "static"
                 ? h(
                       "div",
-                      { class: "field" },
+                      { class: "field", dataset: { diagnosticPath: "/id" } },
                       h("label", { class: "title" }, "Идентификатор в модуле"),
                       idInput,
                       h("div", { class: "hint" }, "По нему tswow закрепляет постоянный номер записи."),
@@ -1409,20 +1893,189 @@ function pickShared(previous, recipe) {
     return shared;
 }
 
+/** Snapshot rename-плана нельзя менять между preview и commit. */
+function freezeSnapshot(value) {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+    for (const nested of Object.values(value)) freezeSnapshot(nested);
+    return Object.freeze(value);
+}
+
+/** Контекст сохранённой записи, включая старое и введённое новое имя. */
+function savedDraftContextIsCurrent(moduleName, revision, kind, savedId, draftId) {
+    return state.savedId === savedId && draftContextIsCurrent(moduleName, revision, kind, draftId);
+}
+
+function referencePointer(reference) {
+    if (typeof reference?.pointer === "string") return reference.pointer;
+    if (typeof reference?.path === "string") return reference.path;
+    if (!Array.isArray(reference?.path)) return "";
+    return `/${reference.path.map((segment) => String(segment).replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}`;
+}
+
+/** Один адаптер для canonical ref shape и временного legacy alias entity/path. */
+function normalizeImpactReference(reference) {
+    const source = reference?.source ?? reference?.entity ?? {};
+    return {
+        op: typeof reference?.op === "string" ? reference.op : "",
+        source: {
+            kind: typeof source.kind === "string" ? source.kind : "",
+            id: source.id === undefined || source.id === null ? "" : String(source.id),
+            label: source.label === undefined || source.label === null ? "" : String(source.label),
+        },
+        target: reference?.target && typeof reference.target === "object" ? reference.target : null,
+        path: Array.isArray(reference?.path) ? reference.path.map(String) : [],
+        pointer: referencePointer(reference),
+        before: reference?.before && typeof reference.before === "object" ? reference.before : null,
+        after: reference?.after && typeof reference.after === "object" ? reference.after : null,
+    };
+}
+
+function normalizeWhereUsed(result) {
+    const references = Array.isArray(result?.references) ? result.references.map(normalizeImpactReference) : [];
+    return {
+        target: result?.target && typeof result.target === "object" ? result.target : {},
+        references,
+        totals: result?.totals && typeof result.totals === "object" ? result.totals : {},
+    };
+}
+
+function normalizeRenameImpact(result) {
+    const references = Array.isArray(result?.references) ? result.references.map(normalizeImpactReference) : [];
+    return {
+        token: typeof result?.token === "string" ? result.token : "",
+        from: result?.from && typeof result.from === "object" ? result.from : {},
+        to: result?.to && typeof result.to === "object" ? result.to : {},
+        references,
+        addonLogic: result?.addonLogic && typeof result.addonLogic === "object" ? result.addonLogic : null,
+        totals: result?.totals && typeof result.totals === "object" ? result.totals : {},
+    };
+}
+
+function referenceValueId(value) {
+    return value?.id === undefined || value?.id === null ? "" : String(value.id);
+}
+
+/** Canonical impact row: source + exact pointer + old/new local reference. */
+function impactReferenceRow(reference, close) {
+    const source = reference.source;
+    const canOpen = typeof close === "function" && source.kind && source.id;
+    const before = referenceValueId(reference.before);
+    const after = referenceValueId(reference.after);
+    const details = [KINDS[source.kind]?.label ?? source.kind, reference.pointer].filter(Boolean).join(" · ");
+    return h(
+        "div",
+        { class: "result-row", ...(canOpen ? { onClick: () => close({ open: source }) } : {}) },
+        h(
+            "div",
+            { class: "grow" },
+            plain("div", {}, source.label || source.id),
+            details ? plain("div", { class: "small muted" }, details) : null,
+            before || after ? plain("div", { class: "small" }, `${before || "—"} → ${after || "—"}`) : null,
+        ),
+        canOpen ? h("div", { class: "id" }, "открыть") : null,
+    );
+}
+
+function impactEndpoint(value) {
+    if (value && typeof value === "object") return String(value.id ?? value.path ?? "");
+    return value === undefined || value === null ? "" : String(value);
+}
+
+/** Read-only preview подтверждается Studio modal, а не browser confirm. */
+async function confirmRenameImpact(result) {
+    const impact = normalizeRenameImpact(result);
+    if (!impact.token) throw new Error(t("Сервер не вернул token плана переименования."));
+    const fromId = String(impact.from.id ?? state.savedId ?? "");
+    const toId = String(impact.to.id ?? state.draft?.id ?? "");
+    const totals = impact.totals;
+    const addonFrom = impactEndpoint(impact.addonLogic?.from);
+    const addonTo = impactEndpoint(impact.addonLogic?.to);
+    const answer = await modal({
+        title: "Подтвердите переименование",
+        width: "760px",
+        body: () =>
+            h(
+                "div",
+                {},
+                h("div", { class: "banner warn small" }, t("Переименование «{1}» → «{2}» обновит перечисленные места одним действием.", { 1: fromId, 2: toId })),
+                h(
+                    "div",
+                    { class: "hint", style: { marginBottom: "10px" } },
+                    t("Затронуто ссылок: {1}; записей: {2}; файлов: {3}; версий истории: {4}.", {
+                        1: totals.references ?? impact.references.length,
+                        2: totals.entities ?? 0,
+                        3: totals.files ?? 0,
+                        4: totals.history ?? 0,
+                    }),
+                ),
+                h("div", { class: "title", style: { marginBottom: "6px" } }, "Ссылки, которые будут обновлены"),
+                impact.references.length
+                    ? h("div", {}, ...impact.references.map((reference) => impactReferenceRow(reference)))
+                    : h("div", { class: "muted small" }, "Ссылок на прежний идентификатор нет."),
+                impact.addonLogic
+                    ? h(
+                          "div",
+                          { class: "banner warn small", style: { marginTop: "10px" } },
+                          h("div", { class: "title" }, "Файл логики аддона"),
+                          plain("div", {}, `${addonFrom || "—"} → ${addonTo || "—"}`),
+                          impact.addonLogic.retargeted ? h("div", { class: "small" }, "Импорты и имя экрана в файле логики также будут обновлены.") : null,
+                      )
+                    : h("div", { class: "banner good small", style: { marginTop: "10px" } }, "Файл логики аддона не затрагивается."),
+                h("div", { class: "hint", style: { marginTop: "10px" } }, "Отмена не изменит ни один файл."),
+            ),
+        footer: (close) => [
+            h("button", { class: "btn", onClick: () => close("cancel") }, "Отмена"),
+            h("button", { class: "btn primary", onClick: () => close("rename") }, "Переименовать и обновить ссылки"),
+        ],
+    });
+    return answer === "rename" ? impact : null;
+}
+
 /**
  * Запись черновика на диск. Одна дверь для всех кнопок, которые сохраняют по пути
  * («Сохранить», «Собрать аддон», «Собрать код модуля», «Проверить компиляцию»):
- * сервер должен знать, под каким именем запись лежит сейчас (previousId), иначе
- * смена идентификатора оставляет на диске обе копии.
+ * Обычный PUT сохраняет запись только под прежним идентификатором. Для rename
+ * сначала показываем серверный план всех затронутых ссылок, затем отправляем
+ * тот же неизменяемый snapshot вместе с token этого плана.
  */
 async function persistDraft() {
     // Имя окна — это имя файла экрана и глобального фрейма в игре. У новой записи
     // оно ещё заводское (MyWindow): подставляем идентификатор, иначе все экраны
     // модуля называются одинаково, сборка нумерует их MyWindow2/MyWindow3, и в игре
     // получается несколько почти одинаковых окон.
-    const screen = state.draft?.kind === "addon" && !state.draft.updated ? state.draft.params?.screen : null;
-    if (screen && state.draft.id && (!screen.name || screen.name === "MyWindow")) screen.name = pascalCase(state.draft.id);
-    const { entity } = await api.saveEntity(state.module, { ...state.draft, previousId: state.savedId || "" });
+    const moduleName = state.module;
+    const revision = state.draftRevision;
+    const savedId = state.savedId || "";
+    const draftSnapshot = JSON.parse(JSON.stringify(state.draft));
+    const screen = draftSnapshot?.kind === "addon" && !draftSnapshot.updated ? draftSnapshot.params?.screen : null;
+    if (screen && draftSnapshot.id && (!screen.name || screen.name === "MyWindow")) screen.name = pascalCase(draftSnapshot.id);
+    // Legacy previousId больше не должен превращать обычный Save в скрытый rename.
+    delete draftSnapshot.previousId;
+    const snapshot = freezeSnapshot(draftSnapshot);
+    let response;
+    let movedFrom = "";
+    if (savedId && savedId !== snapshot.id) {
+        const preview = await api.previewEntityRename(moduleName, snapshot.kind, savedId, { newId: snapshot.id, entity: snapshot });
+        if (!savedDraftContextIsCurrent(moduleName, revision, snapshot.kind, savedId, snapshot.id)) return null;
+        const impact = await confirmRenameImpact(preview);
+        // Preview — read-only: закрытие/«Отмена» не выполняют ни одной записи.
+        if (!impact) return null;
+        if (!savedDraftContextIsCurrent(moduleName, revision, snapshot.kind, savedId, snapshot.id)) return null;
+        response = await api.renameEntity(moduleName, snapshot.kind, savedId, {
+            newId: snapshot.id,
+            token: impact.token,
+            entity: snapshot,
+        });
+        movedFrom = savedId;
+    } else {
+        response = await api.saveEntity(moduleName, snapshot);
+    }
+    const { entity } = response;
+    // Ответ старого save не должен затирать ввод, сделанный пока сервер отвечал.
+    // В частности, нельзя чистить autosave: он может быть единственной копией новой правки.
+    if (!draftContextIsCurrent(moduleName, revision)) return null;
+    if (!(await reloadEntities(moduleName, revision))) return null;
+    if (!draftContextIsCurrent(moduleName, revision)) return null;
     state.draft = entity;
     state.savedId = entity.id;
     // У сохранённой записи идентификатор больше не бегает за названием: это её имя
@@ -1430,19 +2083,20 @@ async function persistDraft() {
     state.idTouched = true;
     state.dirty = false;
     // Запись легла на диск — отложенная копия больше не нужна и только запутает.
-    clearLocal(state.module);
+    clearLocal(moduleName);
     state.pendingDraft = null;
-    await reloadEntities();
-    return entity;
+    return movedFrom && !entity.movedFrom ? { ...entity, movedFrom } : entity;
 }
 
 async function saveDraft() {
     if (!state.draft?.id) return toast("Сначала укажите название", "bad");
     if (state.draft.kind === "generic" && !state.draft.registry) return toast("Выберите, что создаём", "bad");
     if (state.draft.mode === "modify" && !state.draft.target) return toast("Укажите номер изменяемой записи", "bad");
+    const operation = beginOperation();
+    if (operation === null) return;
     try {
-        state.busy = true;
         const entity = await persistDraft();
+        if (!entity) return;
         // Сервер мог сдвинуть идентификатор, чтобы не затереть чужую запись с таким же
         if (entity.renamedFrom) toast(t("Запись «{1}» уже была — сохранено как «{2}»", { 1: entity.renamedFrom, 2: entity.id }), "good");
         else if (entity.movedFrom) toast(t("Запись переименована: «{1}» → «{2}»", { 1: entity.movedFrom, 2: entity.id }), "good");
@@ -1450,8 +2104,7 @@ async function saveDraft() {
     } catch (error) {
         toast(error.message, "bad");
     } finally {
-        state.busy = false;
-        render();
+        finishOperation(operation);
     }
 }
 
@@ -1464,9 +2117,61 @@ async function duplicateDraft() {
     state.draft = copy;
     state.savedId = "";
     state.idTouched = true;
+    invalidateValidation();
     state.dirty = true;
     render();
     schedulePreview();
+}
+
+/** Показать все canonical ссылки на сохранённую запись. Запрос и отмена read-only. */
+async function openWhereUsed() {
+    if (!state.savedId || !state.draft?.kind) return toast("Сначала сохраните запись", "bad");
+    const moduleName = state.module;
+    const revision = state.draftRevision;
+    const kind = state.draft.kind;
+    const savedId = state.savedId;
+    const draftId = state.draft.id;
+    let usage;
+    try {
+        usage = normalizeWhereUsed(await api.whereUsed(moduleName, kind, savedId));
+    } catch (error) {
+        return toast(error.message, "bad");
+    }
+    if (!savedDraftContextIsCurrent(moduleName, revision, kind, savedId, draftId)) {
+        return toast("Контекст записи изменился — просмотр ссылок отменён", "bad");
+    }
+    const targetLabel = String(usage.target.label ?? usage.target.id ?? savedId);
+    const picked = await modal({
+        title: "Где используется",
+        width: "720px",
+        body: (close) =>
+            h(
+                "div",
+                {},
+                plain("div", { class: "title", style: { marginBottom: "4px" } }, targetLabel),
+                h(
+                    "div",
+                    { class: "hint", style: { marginBottom: "10px" } },
+                    t("Ссылок: {1}; записей: {2}.", {
+                        1: usage.totals.references ?? usage.references.length,
+                        2: usage.totals.entities ?? 0,
+                    }),
+                ),
+                usage.references.length
+                    ? h("div", {}, ...usage.references.map((reference) => impactReferenceRow(reference, close)))
+                    : h("div", { class: "banner good small" }, "На эту запись никто не ссылается."),
+            ),
+        footer: (close) => h("button", { class: "btn", onClick: () => close("close") }, "Закрыть"),
+    });
+    if (!picked || picked === "close") return;
+    if (!savedDraftContextIsCurrent(moduleName, revision, kind, savedId, draftId)) {
+        return toast("Контекст записи изменился — просмотр ссылок отменён", "bad");
+    }
+    if (picked.open) {
+        const target = (state.entities[picked.open.kind] ?? []).find((entity) => entity.id === picked.open.id);
+        if (target) await openEntity(target);
+        else toast("Записи с таким идентификатором в модуле уже нет", "bad");
+    }
 }
 
 /** Строка списка «кто ссылается»: щелчок открывает ту запись, а не удаляет эту. */
@@ -1487,14 +2192,23 @@ function dependentRow(dependent, close) {
 
 /** Стереть запись и разобраться с последствиями. */
 async function removeEntity(kind, id, force) {
+    const operation = beginOperation();
+    if (operation === null) return;
+    const moduleName = state.module;
+    const revision = state.draftRevision;
     try {
-        const result = await api.deleteEntity(state.module, kind, id, { force });
+        const result = await api.deleteEntity(moduleName, kind, id, { force });
+        if (!draftContextIsCurrent(moduleName, revision, kind, id)) {
+            return toast("Запись удалена, но форма была изменена — текущий ввод оставлен", "bad");
+        }
         state.draft = null;
         state.savedId = "";
         state.dirty = false;
-        clearLocal(state.module);
+        clearLocal(moduleName);
         state.pendingDraft = null;
-        await reloadEntities();
+        invalidateValidation();
+        state.preview = { code: "", warnings: [] };
+        if (!(await reloadEntities(moduleName, state.draftRevision))) return;
         // Файл логики удалённого экрана отключён, а не стёрт: код в нём мог быть нужен
         if (result?.archived) toast(t("Файл логики отключён: {1}", { 1: result.archived }), "good");
         if (result?.cleaned?.length) toast(t("Ссылки обнулены в записях: {1}", { 1: result.cleaned.length }), "good");
@@ -1502,11 +2216,15 @@ async function removeEntity(kind, id, force) {
         render();
     } catch (error) {
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 
 async function deleteDraft() {
     if (!state.draft?.id) return;
+    const deleteModule = state.module;
+    const deleteRevision = state.draftRevision;
     const kind = state.draft.kind;
     const id = state.draft.id;
     const label = draftLabel(state.draft);
@@ -1515,11 +2233,12 @@ async function deleteDraft() {
     // половину модуля и узнать об этом через две сборки.
     let dependents = [];
     try {
-        dependents = (await api.dependents(state.module, kind, id)).dependents ?? [];
+        dependents = (await api.dependents(deleteModule, kind, id)).dependents ?? [];
     } catch (error) {
         // Спросить не вышло — врать, что зависимых нет, нельзя: честно предупреждаем.
         toast(t("Проверить ссылки не удалось: {1}", { 1: error.message }), "bad");
     }
+    if (!draftContextIsCurrent(deleteModule, deleteRevision, kind, id)) return toast("Контекст записи изменился — удаление отменено", "bad");
 
     if (dependents.length === 0) {
         const ok = await confirmDialog(
@@ -1528,6 +2247,7 @@ async function deleteDraft() {
             "Удалить",
         );
         if (!ok) return;
+        if (!draftContextIsCurrent(deleteModule, deleteRevision, kind, id)) return toast("Контекст записи изменился — удаление отменено", "bad");
         await removeEntity(kind, id, false);
         return;
     }
@@ -1559,6 +2279,7 @@ async function deleteDraft() {
         return;
     }
     if (answer !== "force") return;
+    if (!draftContextIsCurrent(deleteModule, deleteRevision, kind, id)) return toast("Контекст записи изменился — удаление отменено", "bad");
     await removeEntity(kind, id, true);
 }
 
@@ -1593,8 +2314,10 @@ function renderPreview() {
         blocks.push(h("div", { class: "banner warn small" }, warning));
     }
 
-    if (state.validation) {
-        const validation = state.validation;
+    const validation = state.validation && state.validatedRevision === state.draftRevision && state.validation.revision === state.draftRevision
+        ? state.validation
+        : null;
+    if (validation) {
         const refs = validation.references;
         if (refs) {
             if (refs.problems?.length) {
@@ -1643,48 +2366,144 @@ function renderPreview() {
 }
 
 async function generateAll() {
+    if (showFirstRequiredFieldBlocker()) return;
+    const operation = beginOperation();
+    if (operation === null) return;
+    const generationRevision = state.draftRevision;
+    const generationModule = state.module;
     try {
-        state.busy = true;
-        render();
         if (state.dirty && state.draft?.id) {
             // «Не сохранено» снимает persistDraft и только после удачной записи: если
             // сервер ответил ошибкой, правки остаются несохранёнными и кнопка это покажет.
-            await persistDraft();
+            if (!(await persistDraft())) return;
         }
-        const result = await api.generate(state.module);
-        await reloadEntities();
+        const result = await api.generate(generationModule);
+        // Пользователь мог уйти в другой модуль, пока сервер работал. Сборка
+        // исходного модуля завершилась, но её UI-результат уже не относится к
+        // открытому экрану и не должен выглядеть как успех текущего модуля.
+        if (state.module !== generationModule || state.draftRevision !== generationRevision) return;
+        if (!(await reloadEntities(generationModule, generationRevision))) return;
+        if (!draftContextIsCurrent(generationModule, generationRevision)) return;
+        state.diagnostics = canonicalDiagnostics(result, { source: "generation" });
         toast(`Код записан: ${result.files.length} файлов в ${result.directory}`, "good");
         for (const warning of result.warnings ?? []) toast(warning, "bad");
-        showNextSteps(result);
+        await showNextSteps(result, generationModule, generationRevision);
     } catch (error) {
-        toast(error.message, "bad");
+        if (state.module !== generationModule || state.draftRevision !== generationRevision) return;
+        if (!showGenerationFailure(error, generationRevision)) toast(error.message, "bad");
     } finally {
-        state.busy = false;
-        render();
+        finishOperation(operation);
     }
 }
 
 async function validateModule() {
+    if (showFirstRequiredFieldBlocker()) return;
+    const operation = beginOperation();
+    if (operation === null) return;
+    const validationRevision = state.draftRevision;
+    const validationModule = state.module;
     try {
-        state.busy = true;
-        render();
         if (state.dirty && state.draft?.id) {
             // Только после удачного сохранения: иначе несохранённые правки
             // помечались бы сохранёнными и терялись при следующем открытии.
-            await persistDraft();
+            if (!(await persistDraft())) return;
         }
-        await api.generate(state.module);
-        state.validation = await api.validate(state.module);
-        toast(state.validation.summary, state.validation.ok ? "good" : "bad");
+        const result = await api.validate(validationModule);
+        if (state.module !== validationModule || state.draftRevision !== validationRevision) return;
+        if (recordValidation(result, validationRevision)) {
+            toast(result.summary, result.ok ? "good" : "bad");
+            if (!result.ok) state.problemsOpen = true;
+        }
     } catch (error) {
-        toast(error.message, "bad");
+        if (state.module !== validationModule || state.draftRevision !== validationRevision) return;
+        if (!showGenerationFailure(error, validationRevision)) toast(error.message, "bad");
     } finally {
-        state.busy = false;
-        render();
+        finishOperation(operation);
     }
 }
 
+/** Показать структурированные blockers генерации в постоянной панели, а не только toast. */
+function showGenerationFailure(error, revision = state.draftRevision) {
+    const payload = error.payload ?? {};
+    const diagnostics = canonicalDiagnostics(payload, { source: "generation" });
+    if (diagnostics.length === 0) return false;
+    // Ответ старой проверки уже обработан, но показывать его как проблему нового
+    // черновика (даже кратким toast) нельзя.
+    if (!recordValidation({ ...payload, diagnostics, ok: false, summary: error.message, generation: true }, revision)) return true;
+    state.problemsOpen = true;
+    toast(error.message, "bad");
+    return true;
+}
+
 // ── Экспорт / импорт / копирование / история ────────────────────────────────
+
+function reportHasWrites(report) {
+    return Number(report?.totals?.written ?? 0) > 0;
+}
+
+function batchPointLabel(point) {
+    if (!point || typeof point !== "object") return "";
+    return [point.kind, point.id].filter(Boolean).join("/");
+}
+
+function batchEntryLabel(entry) {
+    if (typeof entry === "string") return entry;
+    if (!entry || typeof entry !== "object") return t("Без подробностей");
+    const source = batchPointLabel(entry.source ?? entry.entity);
+    const target = batchPointLabel(entry.target);
+    const route = source && target && source !== target ? `${source} → ${target}` : target || source;
+    const detail = entry.message ?? entry.reason ?? entry.code ?? "";
+    return [route, detail].filter(Boolean).join(" — ") || t("Без подробностей");
+}
+
+function compactBatchReport(report) {
+    const totals = report?.totals ?? {};
+    const stats = [
+        ["Записано", totals.written],
+        ["Добавлено", totals.added],
+        ["Заменено", totals.replaced],
+        ["Пропущено", totals.skipped],
+    ];
+    const sections = [
+        ["Некорректные записи", report?.invalid],
+        ["Конфликты", report?.conflicts],
+        ["Пропущенные записи", report?.skipped],
+        ["Предупреждения", report?.warnings],
+    ];
+    return h(
+        "div",
+        { class: "batch-report" },
+        h(
+            "div",
+            { class: "batch-report-totals", role: "status" },
+            ...stats.map(([label, value]) =>
+                h("div", { class: "batch-report-stat" }, h("span", { class: "small muted" }, label), h("strong", {}, Number(value ?? 0))),
+            ),
+        ),
+        ...sections.flatMap(([title, entries]) => {
+            if (!Array.isArray(entries) || entries.length === 0) return [];
+            const visible = entries.slice(0, 8);
+            return [
+                h(
+                    "section",
+                    { class: "batch-report-section" },
+                    h("h3", {}, h("span", {}, title), plain("span", {}, ` · ${entries.length}`)),
+                    h("div", { class: "batch-report-list" }, ...visible.map((entry) => plain("div", { class: "batch-report-entry" }, batchEntryLabel(entry)))),
+                    entries.length > visible.length ? h("div", { class: "small muted" }, t("Ещё записей: {1}", { 1: entries.length - visible.length })) : null,
+                ),
+            ];
+        }),
+    );
+}
+
+async function showBatchReport(title, report) {
+    if (!report || typeof report !== "object") return;
+    await modal({
+        title,
+        body: () => compactBatchReport(report),
+        footer: (close) => [h("button", { class: "btn primary", onClick: () => close(true) }, "Закрыть")],
+    });
+}
 
 async function exportImportMenu() {
     const choice = await modal({
@@ -1704,19 +2523,24 @@ async function exportImportMenu() {
             ),
     });
     if (!choice) return;
+    const transferModule = state.module;
     if (choice === "export") {
+        const operation = beginOperation();
+        if (operation === null) return;
         try {
-            const payload = await api.exportModule(state.module);
+            const payload = await api.exportModule(transferModule);
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
-            link.download = `${state.module}-content.json`;
+            link.download = `${transferModule}-content.json`;
             document.body.append(link);
             link.click();
             link.remove();
             setTimeout(() => URL.revokeObjectURL(link.href), 2000);
         } catch (error) {
             toast(error.message, "bad");
+        } finally {
+            finishOperation(operation);
         }
         return;
     }
@@ -1728,11 +2552,26 @@ async function exportImportMenu() {
         if (!file) return;
         try {
             const payload = JSON.parse(await file.text());
-            const result = await api.importModule(state.module, payload, choice === "import-overwrite");
-            await reloadEntities();
-            toast(`Импорт: добавлено ${result.added}, заменено ${result.replaced}, пропущено ${result.skipped}`, "good");
-            render();
+            if (state.module !== transferModule) return toast("Модуль изменился — импорт отменён", "bad");
+            if (!(await guardDraftNavigation())) return;
+            if (state.module !== transferModule) return toast("Модуль изменился — импорт отменён", "bad");
+            const operation = beginOperation();
+            if (operation === null) return;
+            try {
+                const result = await api.importModule(transferModule, payload, choice === "import-overwrite");
+                if (state.module !== transferModule) return;
+                if (reportHasWrites(result.report)) {
+                    invalidateValidation();
+                    if (!(await reloadEntities(transferModule, state.draftRevision))) return;
+                }
+                await showBatchReport("Результат импорта", result.report);
+                const message = `Импорт: добавлено ${result.added}, заменено ${result.replaced}, пропущено ${result.skipped}`;
+                toast(message, reportHasWrites(result.report) ? "good" : undefined);
+            } finally {
+                finishOperation(operation);
+            }
         } catch (error) {
+            await showBatchReport("Импорт не выполнен", error.payload?.report);
             toast(`Импорт не удался: ${error.message}`, "bad");
         }
     };
@@ -1741,35 +2580,135 @@ async function exportImportMenu() {
 
 async function copyToModule() {
     if (!state.draft?.id) return toast("Сначала сохраните запись", "bad");
+    const sourceModule = state.module;
+    const sourceKind = state.draft.kind;
+    let sourceId = state.draft.id;
+    const initialId = state.draft.id;
     const targets = (state.server.modules ?? []).map((module) => module.name);
     const select = h("select", {}, ...targets.map((name) => h("option", { value: name, selected: name === state.module }, name)));
-    const idInput = h("input", { type: "text", value: state.draft.id, placeholder: "Идентификатор в целевом модуле" });
+    const localIds = new Set((state.entities[state.draft.kind] ?? []).map((entity) => entity.id));
+    const defaultId = (target) => {
+        if (target !== sourceModule) return initialId;
+        let candidate = `${initialId}-copy`;
+        for (let counter = 2; localIds.has(candidate); counter++) candidate = `${initialId}-copy-${counter}`;
+        return candidate;
+    };
+    const idInput = h("input", { type: "text", value: defaultId(state.module), placeholder: "Идентификатор в целевом модуле" });
+    const entityMode = h("input", { type: "radio", name: "copy-mode", value: "entity", checked: true });
+    const dependenciesMode = h("input", { type: "radio", name: "copy-mode", value: "dependencies" });
+    let idTouched = false;
+    idInput.addEventListener("input", () => { idTouched = true; });
+    select.addEventListener("change", () => {
+        if (!idTouched) idInput.value = defaultId(select.value);
+    });
     const ok = await modal({
         title: "Скопировать запись",
-        body: () => h("div", {}, h("div", { class: "field" }, h("label", { class: "title" }, "В какой модуль"), select), h("div", { class: "field" }, h("label", { class: "title" }, "Идентификатор"), idInput)),
+        body: () =>
+            h(
+                "div",
+                { class: "copy-dialog" },
+                h("div", { class: "field" }, h("label", { class: "title" }, "В какой модуль"), select),
+                h("div", { class: "field" }, h("label", { class: "title" }, "Идентификатор"), idInput),
+                h(
+                    "fieldset",
+                    { class: "copy-mode-field" },
+                    h("legend", { class: "title" }, "Что копировать"),
+                    h(
+                        "div",
+                        { class: "copy-mode-grid" },
+                        h(
+                            "label",
+                            { class: "copy-mode-card" },
+                            entityMode,
+                            h("span", {}, h("strong", {}, "Только запись"), h("small", {}, "Локальные ссылки останутся как в исходной записи.")),
+                        ),
+                        h(
+                            "label",
+                            { class: "copy-mode-card" },
+                            dependenciesMode,
+                            h("span", {}, h("strong", {}, "Запись и зависимости"), h("small", {}, "Студия перенесёт все доступные локальные зависимости и перенаправит ссылки на их новые идентификаторы.")),
+                        ),
+                    ),
+                ),
+            ),
         footer: (close) => [h("button", { class: "btn", onClick: () => close(false) }, "Отмена"), h("button", { class: "btn primary", onClick: () => close(true) }, "Скопировать")],
     });
     if (!ok) return;
+    const operation = beginOperation();
+    if (operation === null) return;
     try {
-        if (state.dirty) await persistDraft();
-        const { entity } = await api.copyEntity(state.module, state.draft.kind, state.draft.id, select.value, idInput.value.trim());
-        state.server = await api.state();
-        if (select.value === state.module) await reloadEntities();
-        toast(`Скопировано в «${select.value}» как ${entity.id}`, "good");
-        render();
+        if (state.dirty) {
+            const saved = await persistDraft();
+            if (!saved) return;
+            sourceId = copySourceId(sourceId, saved);
+        }
+        const targetModule = select.value;
+        const targetId = idInput.value.trim();
+        const mode = dependenciesMode.checked ? "dependencies" : "entity";
+        const result = await copyWithExplicitOverwrite(
+            (overwrite) => api.copyEntity(sourceModule, sourceKind, sourceId, targetModule, targetId, { overwrite, mode }),
+            (error) =>
+                confirmDialog(
+                    "Заменить существующую запись?",
+                    t("В модуле «{1}» уже есть запись «{2}». При замене её текущая версия останется в истории.", {
+                        1: error.payload?.module ?? targetModule,
+                        2: error.payload?.id ?? targetId,
+                    }),
+                    "Заменить",
+                ),
+        );
+        if (!result) return;
+        const { entity } = result;
+        if (reportHasWrites(result.report)) {
+            state.server = await api.state();
+            if (targetModule === state.module) {
+                invalidateValidation();
+                if (!(await reloadEntities(targetModule, state.draftRevision))) return;
+            }
+        }
+        await showBatchReport("Результат копирования", result.report);
+        toast(
+            reportHasWrites(result.report) ? `Скопировано в «${targetModule}» как ${entity.id}` : "Копирование завершено без изменений",
+            reportHasWrites(result.report) ? "good" : undefined,
+        );
     } catch (error) {
+        await showBatchReport("Копирование не выполнено", error.payload?.report);
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
+    }
+}
+
+/** После сохранения source ID может быть изменён сервером из-за конфликта. */
+function copySourceId(initialId, persistedEntity) {
+    return persistedEntity?.id || initialId;
+}
+
+/** 409 — повтор разрешён только для точной коллизии корневой записи, которую сервер признал заменяемой. */
+async function copyWithExplicitOverwrite(copy, confirmOverwrite) {
+    try {
+        return await copy(false);
+    } catch (error) {
+        if (error.status !== 409 || error.payload?.code !== "COPY_DESTINATION_EXISTS" || error.payload?.overwriteAllowed !== true) throw error;
+        if (!(await confirmOverwrite(error))) return null;
+        return copy(true);
     }
 }
 
 async function openHistory() {
     if (!state.draft?.id) return toast("У несохранённой записи истории ещё нет", "bad");
-    if (!(await leaveDraft())) return;
+    const historyModule = state.module;
+    const historyKind = state.draft.kind;
+    const historyId = state.draft.id;
+    const historyRevision = state.draftRevision;
     let versions = [];
     try {
-        versions = (await api.history(state.module, state.draft.kind, state.draft.id)).versions ?? [];
+        versions = (await api.history(historyModule, historyKind, historyId)).versions ?? [];
     } catch (error) {
         return toast(error.message, "bad");
+    }
+    if (!draftContextIsCurrent(historyModule, historyRevision, historyKind, historyId)) {
+        return toast("Контекст записи изменился — история отменена", "bad");
     }
     const picked = await modal({
         title: "История версий",
@@ -1789,27 +2728,37 @@ async function openHistory() {
             ),
     });
     if (!picked) return;
+    if (!(await guardDraftNavigation())) return;
+    const operation = beginOperation();
+    if (operation === null) return;
+    const applyRevision = state.draftRevision;
     try {
-        const { entity } = await api.historyVersion(state.module, state.draft.kind, state.draft.id, picked);
-        state.draft = { ...entity, id: state.draft.id };
+        const { entity } = await api.historyVersion(historyModule, historyKind, historyId, picked);
+        if (!draftContextIsCurrent(historyModule, applyRevision)) return;
+        state.draft = { ...entity, id: historyId };
         state.dirty = true;
+        invalidateValidation();
         render();
         schedulePreview();
         toast("Версия загружена в форму. Нажмите «Сохранить», чтобы вернуть её.", "good");
     } catch (error) {
+        if (!draftContextIsCurrent(historyModule, applyRevision)) return;
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 
 // ── Памятка «что дальше» ────────────────────────────────────────────────────
 
-async function showNextSteps(result) {
+async function showNextSteps(result, moduleName = state.module, revision = state.draftRevision) {
     let info;
     try {
-        info = await api.nextSteps(state.module);
+        info = await api.nextSteps(moduleName);
     } catch {
         return;
     }
+    if (!draftContextIsCurrent(moduleName, revision)) return;
     await modal({
         title: "Код собран. Что дальше?",
         body: () =>
@@ -2042,11 +2991,16 @@ async function openSettings() {
     });
 
     if (saved !== true) return;
+    const installPathChanged = installInput.value.trim() !== config.installPath;
+    const languageChanged = languageSelect.value !== (config.lang === "en" ? "en" : "ru");
+    const localesChanged =
+        primarySelect.value !== primaryLocale() ||
+        visibleBoxes.filter((entry) => entry.box.checked).map((entry) => entry.code).join(",") !== formLocales().join(",");
+    const reloadRequired = installPathChanged || languageChanged || localesChanged;
+    if (reloadRequired && !(await guardDraftNavigation())) return;
+    const operation = beginOperation();
+    if (operation === null) return;
     try {
-        const languageChanged = languageSelect.value !== (config.lang === "en" ? "en" : "ru");
-        const localesChanged =
-            primarySelect.value !== primaryLocale() ||
-            visibleBoxes.filter((entry) => entry.box.checked).map((entry) => entry.code).join(",") !== formLocales().join(",");
         state.server = await api.saveConfig({
             installPath: installInput.value.trim(),
             dataset: datasetSelect.value,
@@ -2056,7 +3010,7 @@ async function openSettings() {
             locales: visibleBoxes.filter((entry) => entry.box.checked).map((entry) => entry.code),
         });
         // Смена языка контента меняет и форму, и все списки: перерисовать проще перезагрузкой.
-        if (languageChanged || localesChanged) {
+        if (reloadRequired) {
             location.reload();
             return;
         }
@@ -2066,6 +3020,8 @@ async function openSettings() {
         render();
     } catch (error) {
         toast(error.message, "bad");
+    } finally {
+        finishOperation(operation);
     }
 }
 

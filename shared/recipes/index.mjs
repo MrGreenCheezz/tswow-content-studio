@@ -11,11 +11,13 @@ import { buildSpellIR, SPELL_COMMON_FIELDS, SPELL_RECIPES } from "./spell.mjs";
 import { buildWorldIR, WORLD_COMMON_FIELDS, WORLD_RECIPES } from "./world.mjs";
 
 import { checkLoot } from "../loot-sim.mjs";
-import { recipeDefaults, requiredNotes, withNotes } from "./common.mjs";
+import { recipeDefaults, requiredDiagnostics, requiredNotes, withNotes } from "./common.mjs";
 
 /**
  * Обёртка сборки промежуточного описания: после рецепта проверяет, не осталось
- * ли пустым обязательное поле, и превращает такое в предупреждение сборки.
+ * ли пустым обязательное поле, и добавляет canonical blocker. Legacy-текст в
+ * notes сохраняется для старых клиентов и комментария в коде, но в canonical
+ * diagnostics второй warning не создаётся.
  *
  * Место выбрано намеренно одно на все виды контента. Раньше каждый эмиттер
  * решал это сам, и половина о пустых ссылках молчала: заклинание «обучение»
@@ -28,6 +30,7 @@ function checkedBuild(recipes, build) {
         const recipe = recipes.find((item) => item.id === entity.recipe) ?? recipes[0];
         if (!recipe) return ir;
         const values = { ...recipeDefaults(recipe), ...(entity.params ?? {}) };
+        ir.diagnostics = [...(ir.diagnostics ?? []), ...requiredDiagnostics(recipe, values, entity)];
         // Здесь ловим только то, что до генератора не доживает: рецепт выбрасывает
         // строки без предмета (cleanLoot) раньше, чем генератор их увидит, и
         // «строка 3: предмет не выбран» просто терялось по дороге.
@@ -64,4 +67,4 @@ export function recipesFor(kind) {
     return KIND_RECIPES[kind];
 }
 
-export { recipeDefaults } from "./common.mjs";
+export { recipeDefaults, requiredDiagnostics } from "./common.mjs";

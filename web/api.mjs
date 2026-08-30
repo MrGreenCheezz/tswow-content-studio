@@ -36,7 +36,13 @@ export const api = {
     kits: () => request("GET", "/api/kits"),
     exportModule: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/export`),
     importModule: (module, payload, overwrite) => request("POST", `/api/modules/${encodeURIComponent(module)}/import`, { payload, overwrite }),
-    copyEntity: (module, kind, id, target, newId) => request("POST", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/copy`, { target, newId }),
+    copyEntity: (module, kind, id, target, newId, { overwrite = false, mode = "entity" } = {}) =>
+        request("POST", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/copy`, {
+            target,
+            newId,
+            mode,
+            ...(overwrite === true ? { overwrite: true } : {}),
+        }),
     history: (module, kind, id) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`),
     historyVersion: (module, kind, id, stamp) => request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history/${encodeURIComponent(stamp)}`),
     nextSteps: (module) => request("GET", `/api/modules/${encodeURIComponent(module)}/next-steps`),
@@ -83,6 +89,12 @@ export const api = {
     saveEntity: (module, entity) => request("PUT", `/api/modules/${encodeURIComponent(module)}/entities`, { entity }),
     dependents: (module, kind, id) =>
         request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/dependents`),
+    whereUsed: (module, kind, id) =>
+        request("GET", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/where-used`),
+    previewEntityRename: (module, kind, id, { newId, entity }) =>
+        request("POST", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/rename/preview`, { newId, entity }),
+    renameEntity: (module, kind, id, { newId, token, entity }) =>
+        request("POST", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/rename`, { newId, token, entity }),
     // force — удалять вместе с обнулением ссылок в зависимых записях
     deleteEntity: (module, kind, id, { force = false } = {}) =>
         request("DELETE", `/api/modules/${encodeURIComponent(module)}/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${force ? "?force=1" : ""}`),

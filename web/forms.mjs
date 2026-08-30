@@ -978,9 +978,57 @@ const WIDE_FIELDS = new Set([
     "spawns", "vendor", "loot", "objectives", "rewards", "conditions", "text", "flags",
 ]);
 
-export function renderFields(fields, values, onChange, ctx) {
+/** Только canonical blocker обязательного поля относится к inline-состоянию формы. */
+function requiredFieldDiagnostic(diagnostics, path) {
+    return (diagnostics ?? []).find(
+        (diagnostic) => diagnostic?.severity === "blocker" && diagnostic?.code === "REQUIRED_FIELD" && diagnostic?.path === path,
+    );
+}
+
+/** Связать server diagnostic с уже отрисованным полем, не перерисовывая ввод. */
+function applyFieldDiagnostic(node, diagnostics) {
+    const path = node?.dataset?.diagnosticPath;
+    if (!path) return;
+
+    for (const child of [...node.children]) {
+        if (child.classList?.contains("field-diagnostic")) child.remove();
+    }
+    node.classList.remove("field-required-blocker");
+    if (node.dataset.requiredDiagnosticMessage) {
+        node.removeAttribute("aria-invalid");
+        node.removeAttribute("aria-describedby");
+        delete node.dataset.requiredDiagnosticMessage;
+    }
+
+    const diagnostic = requiredFieldDiagnostic(diagnostics, path);
+    if (!diagnostic) return;
+    const messageId = `required-field-${encodeURIComponent(path).replace(/%/g, "-")}`;
+    const message = plain("div", { id: messageId, class: "field-diagnostic", role: "alert" }, diagnostic.message);
+    node.classList.add("field-required-blocker");
+    node.setAttribute("aria-invalid", "true");
+    node.setAttribute("aria-describedby", messageId);
+    node.dataset.requiredDiagnosticMessage = messageId;
+    node.append(message);
+}
+
+/** Обновить inline diagnostics после async preview, сохранив фокус и каретку. */
+export function applyFieldDiagnostics(scope, diagnostics = []) {
+    if (!scope) return;
+    const nodes = scope.dataset?.diagnosticPath ? [scope] : [...scope.querySelectorAll("[data-diagnostic-path]")];
+    for (const node of nodes) applyFieldDiagnostic(node, diagnostics);
+}
+
+/** Сегмент JSON Pointer: точки остаются частью имени, / и ~ экранируются по RFC 6901. */
+function diagnosticPointer(prefix, name) {
+    const segment = String(name ?? "").replace(/~/g, "~0").replace(/\//g, "~1");
+    return `${prefix || ""}/${segment}`;
+}
+
+export function renderFields(fields, values, onChange, ctx, prefix = "") {
     return fields.map((field) => {
         const node = renderField(field, values, onChange, ctx);
+        if (node?.dataset) node.dataset.diagnosticPath = diagnosticPointer(prefix, field.name);
+        applyFieldDiagnostic(node, ctx?.diagnostics);
         // Форма раскладывается в две колонки (.fields-grid): широкие поля занимают строку целиком.
         if (node && WIDE_FIELDS.has(field.type)) node.classList?.add("wide");
         return node;

@@ -286,7 +286,12 @@ function describeMember(name, rawType, classes, enums, depth) {
         const bits = memberNames(classes.get(className).body, /get ([A-Z_0-9]+)\(\):\s*(?:import\("[^"]*"\)\.)?Mask(?:Bit|Part|MultiBit)/g);
         return bits.length ? { name, kind: "bitmask", values: bits.map((key) => ({ key, label: key })) } : { name, kind: "rawmask" };
     }
-    if (chain.some((entry) => LIST_BASES.has(entry))) return describeList(name, className, classes, enums);
+    // Some declaration generators expose a typed row collection directly via
+    // add(...) without inheriting ArraySystem. The signature is still explicit
+    // schema, so keep it available to the local-reference index.
+    if (chain.some((entry) => LIST_BASES.has(entry)) || chain.some((entry) => /^\s*add\([^)]*\)\s*:/m.test(classes.get(entry)?.body ?? ""))) {
+        return describeList(name, className, classes, enums);
+    }
     if (chain.some((entry) => CELL_KINDS.has(entry))) {
         // Неизвестная ячейка на базе Cell — попробуем угадать по имени класса.
         if (/Loc/.test(className)) return { name, kind: "loc" };
@@ -311,8 +316,7 @@ function describeList(name, className, classes, enums) {
         const body = classes.get(entry)?.body ?? "";
         const match = /^\s*add\(([^)]*)\)\s*:/m.exec(body);
         if (!match) continue;
-        const params = match[1]
-            .split(",")
+        const params = splitParameters(match[1])
             .map((part) => part.trim())
             .filter(Boolean)
             .map((part) => {
@@ -334,8 +338,12 @@ function describeList(name, className, classes, enums) {
                     values = enumValues(/(\w+)>$/.exec(type)[1], enums);
                 } else if (/^Position(\s*\|\s*Position\[\])?$/.test(type)) kind = "position";
                 else if (/^\(?number \| \[number, PercentUnit\]/.test(type)) kind = "number";
+                else if (/^Ref(?:Static|Dynamic|NoCreate)(?:TT?)?<[^,]+,\s*(\w+)/.test(type)) {
+                    kind = "ref";
+                    values = /^Ref(?:Static|Dynamic|NoCreate)(?:TT?)?<[^,]+,\s*(\w+)/.exec(type)[1];
+                }
                 else return { name: paramName, kind: "unsupported", type };
-                return { name: paramName, optional: Boolean(optional), kind, values, label: paramName };
+                return { name: paramName, optional: Boolean(optional), kind, ...(kind === "ref" ? { target: values } : { values }), label: paramName };
             })
             .filter(Boolean);
         if (params.some((param) => param.kind === "unsupported")) {
@@ -344,6 +352,23 @@ function describeList(name, className, classes, enums) {
         return { name, kind: "list", className, supported: true, params };
     }
     return { name, kind: "list", className, supported: false };
+}
+
+/** Split a declaration parameter list without cutting generic/tuple types. */
+function splitParameters(source) {
+    const parts = [];
+    let current = "";
+    let depth = 0;
+    for (const character of source) {
+        if ("<([{".includes(character)) depth += 1;
+        else if (">)]}".includes(character)) depth = Math.max(0, depth - 1);
+        if (character === "," && depth === 0) {
+            parts.push(current);
+            current = "";
+        } else current += character;
+    }
+    if (current) parts.push(current);
+    return parts;
 }
 
 function memberNames(body, regex) {
@@ -407,8 +432,7 @@ function registryCreate(registryClass, classes) {
         const body = classes.get(name)?.body ?? "";
         const match = /^\s*create\(([^)]*)\)/m.exec(body);
         if (!match) continue;
-        const params = match[1]
-            .split(",")
+        const params = splitParameters(match[1])
             .map((part) => part.trim())
             .filter(Boolean)
             .map((part) => {
@@ -421,13 +445,17 @@ function registryCreate(registryClass, classes) {
         // parent — стандартный необязательный аргумент, форма спрашивает его отдельно.
         const extra = rest
             .filter((param) => param.name !== "parent")
-            .map((param) => ({
-                name: param.name,
-                optional: param.optional,
-                kind: /boolean/.test(param.type) ? "bool" : /number/.test(param.type) ? "number" : /EnumCon<keyof typeof (\w+)>/.test(param.type) ? "enum" : "text",
-                enumName: /EnumCon<keyof typeof (\w+)>/.exec(param.type)?.[1],
-                label: CREATE_ARG_LABELS[param.name] ?? param.name,
-            }));
+            .map((param) => {
+                const refTarget = /^Ref(?:Static|Dynamic|NoCreate)(?:TT?)?<[^,]+,\s*(\w+)/.exec(param.type)?.[1];
+                return {
+                    name: param.name,
+                    optional: param.optional,
+                    kind: refTarget ? "ref" : /boolean/.test(param.type) ? "bool" : /number/.test(param.type) ? "number" : /EnumCon<keyof typeof (\w+)>/.test(param.type) ? "enum" : "text",
+                    ...(refTarget ? { target: refTarget } : {}),
+                    enumName: /EnumCon<keyof typeof (\w+)>/.exec(param.type)?.[1],
+                    label: CREATE_ARG_LABELS[param.name] ?? param.name,
+                };
+            });
         const hasParent = rest.some((param) => param.name === "parent");
         return { kind: isStatic ? "static" : "dynamic", extra, hasParent };
     }

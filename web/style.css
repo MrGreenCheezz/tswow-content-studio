@@ -127,10 +127,37 @@ h1, h2, h3, h4 { font-family: var(--font-game); font-weight: 600; letter-spacing
     max-width: 30vw;
 }
 
+/* В одну строку все команды шапки занимают примерно 1600 px. На небольших
+ * ноутбуках сохраняем каждое действие доступным и переносим команды модуля на
+ * второй ряд, вместо горизонтальной прокрутки всей студии. */
+@media (max-width: 1700px) {
+    .topbar {
+        display: grid;
+        grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "brand module all path language settings"
+            "generate generate check problems jobs transfer";
+        row-gap: var(--s2);
+    }
+    .topbar .brand { grid-area: brand; }
+    .topbar-module { grid-area: module; }
+    .topbar-all { grid-area: all; }
+    .topbar .spacer { display: none; }
+    .topbar-generate { grid-area: generate; justify-self: start; }
+    .topbar-check { grid-area: check; justify-self: start; }
+    .topbar-problems { grid-area: problems; justify-self: start; }
+    .topbar-transfer { grid-area: transfer; justify-self: start; }
+    .topbar .jobs-strip { grid-area: jobs; min-width: 0; overflow: hidden; }
+    .topbar .path { grid-area: path; min-width: 0; max-width: none; }
+    .topbar-language { grid-area: language; }
+    .topbar-settings { grid-area: settings; }
+}
+
 .workspace {
     display: grid;
     grid-template-columns: 300px minmax(420px, 1fr) minmax(340px, 0.9fr);
     overflow: hidden;
+    position: relative;
 }
 
 @media (max-width: 1400px) {
@@ -159,6 +186,152 @@ h1, h2, h3, h4 { font-family: var(--font-game); font-weight: 600; letter-spacing
     border-left: 1px solid var(--line);
     display: flex;
     flex-direction: column;
+}
+
+/* ── Ведомость проверки ─────────────────────────────────────────────────── */
+
+.topbar-problems {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.topbar-problems.has-blockers { border-color: rgba(240, 103, 79, 0.72); }
+.problem-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 27px;
+    justify-content: center;
+    padding: 1px 5px;
+    border: 1px solid color-mix(in srgb, var(--problem-color) 42%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--problem-color) 10%, transparent);
+    color: var(--problem-color);
+    font-family: var(--font-label);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+.problem-counter.blocker, .problem-row.blocker { --problem-color: var(--bad); }
+.problem-counter.warning, .problem-row.warning { --problem-color: var(--accent); }
+.problem-counter.info, .problem-row.info { --problem-color: var(--info); }
+
+.problems-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 24;
+    pointer-events: none;
+}
+.problems-scrim { display: none; }
+.problems-center {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(420px, 42vw);
+    min-width: 340px;
+    display: flex;
+    flex-direction: column;
+    pointer-events: auto;
+    outline: none;
+    background: linear-gradient(rgba(28, 23, 16, 0.985), rgba(14, 12, 8, 0.995)), var(--tex-panel) repeat;
+    border-left: 1px solid var(--line-strong);
+    box-shadow: -18px 0 36px rgba(0, 0, 0, 0.48), var(--bevel);
+}
+.problems-center:focus-visible { box-shadow: -18px 0 36px rgba(0, 0, 0, 0.48), inset 2px 0 0 var(--accent); }
+.problems-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    border-bottom: 1px solid var(--line-strong);
+    background: rgba(0, 0, 0, 0.18);
+}
+.problems-head .grow { flex: 1; min-width: 0; }
+.problems-title { font-family: var(--font-game); color: var(--accent-2); font-size: 16px; }
+.problems-list {
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--s3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+}
+.problem-row {
+    --problem-color: var(--muted);
+    position: relative;
+    width: 100%;
+    padding: 10px 11px 10px 15px;
+    overflow: hidden;
+    text-align: left;
+    color: var(--text);
+    background: linear-gradient(110deg, color-mix(in srgb, var(--problem-color) 7%, transparent), rgba(0, 0, 0, 0.2) 52%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    box-shadow: var(--bevel);
+}
+.problem-row::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--problem-color);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--problem-color) 32%, transparent);
+}
+.problem-row:hover { border-color: color-mix(in srgb, var(--problem-color) 62%, var(--line)); }
+.problem-row:focus-visible { outline: 2px solid var(--problem-color); outline-offset: 1px; }
+.problem-row:disabled { opacity: 0.76; cursor: default; }
+.problem-row:disabled:hover { border-color: var(--line); }
+.problem-row-head { display: flex; align-items: center; gap: var(--s2); margin-bottom: 6px; min-width: 0; }
+.problem-code {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, var(--problem-color) 48%, var(--line));
+    border-radius: 4px;
+    color: var(--problem-color);
+    background: rgba(0, 0, 0, 0.28);
+    font: 10px/1.45 var(--font-code);
+    letter-spacing: 0.35px;
+}
+.problem-entity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.problem-message { line-height: 1.42; }
+.problem-hint { margin-top: 5px; color: #c7b99f; font-size: 12px; line-height: 1.4; }
+.problem-path { margin-top: 6px; color: var(--muted); font: 10.5px/1.35 var(--font-code); overflow-wrap: anywhere; }
+.problems-empty { margin: auto; padding: var(--s6) var(--s4); text-align: center; color: var(--muted); }
+.problems-empty-mark { color: var(--good); font-size: 25px; margin-bottom: var(--s2); }
+
+.diagnostic-target {
+    border-radius: var(--radius-sm);
+    box-shadow: 0 0 0 2px var(--bad), 0 0 18px rgba(240, 103, 79, 0.22);
+    transition: box-shadow 0.18s ease-out;
+}
+
+@media (max-width: 1024px) {
+    .problems-layer { position: fixed; pointer-events: auto; }
+    .problems-scrim {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: rgba(6, 5, 3, 0.66);
+        cursor: default;
+    }
+    .problems-center {
+        inset: auto 0 0;
+        width: 100%;
+        min-width: 0;
+        max-height: min(72vh, 640px);
+        border: 1px solid var(--line-strong);
+        border-bottom: 0;
+        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+        box-shadow: 0 -18px 40px rgba(0, 0, 0, 0.58), var(--bevel);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .diagnostic-target { transition: none; }
 }
 
 /* ── Кнопки ─────────────────────────────────────────────────────────────── */
@@ -351,6 +524,22 @@ label.check input { width: auto; }
 .field { margin-bottom: var(--s3); min-width: 0; }
 .field > label.title { display: block; margin-bottom: var(--s1); font-weight: 500; color: #d8ccb6; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+
+/* Та же красная метка, что у blocker в Problems Center: ошибка живёт рядом с полем. */
+.field.field-required-blocker {
+    padding: 9px 10px 8px;
+    border-left: 3px solid var(--bad);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(105deg, rgba(240, 103, 79, 0.1), rgba(240, 103, 79, 0.025) 70%);
+    box-shadow: inset 0 0 0 1px rgba(240, 103, 79, 0.22);
+}
+.field-required-blocker > label.title { color: #ffd2c9; }
+.field-diagnostic {
+    margin-top: 7px;
+    color: #ffac9c;
+    font-size: 12px;
+    line-height: 1.4;
+}
 
 /* Длинные формы в две колонки: короткие поля рядом, широкие — во всю строку */
 .fields-grid {
@@ -658,19 +847,73 @@ pre.code {
     border: 1px solid var(--line);
     border-radius: 14px;
     width: min(880px, 100%);
+    max-width: calc(100vw - 48px);
+    min-width: 0;
     max-height: 82vh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    box-sizing: border-box;
 }
 .modal header {
     padding: 13px 16px;
     border-bottom: 1px solid var(--line);
     display: flex; align-items: center; gap: 10px;
 }
-.modal header .grow { flex: 1; font-weight: 600; }
-.modal .body { padding: 14px 16px; overflow-y: auto; }
-.modal footer { padding: 11px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
+.modal header .grow { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.modal .body { min-width: 0; padding: 14px 16px; overflow-y: auto; overflow-x: hidden; }
+.modal footer { padding: 11px 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+.copy-dialog { display: grid; gap: var(--s3); }
+.copy-mode-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.copy-mode-field legend { margin-bottom: var(--s2); }
+.copy-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.copy-mode-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--s2);
+    align-items: start;
+    padding: var(--s3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+}
+.copy-mode-card:hover, .copy-mode-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.copy-mode-card:has(input:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.copy-mode-card input { margin: 3px 0 0; accent-color: var(--accent); }
+.copy-mode-card span { display: grid; gap: var(--s1); min-width: 0; }
+.copy-mode-card small { color: var(--muted); line-height: 1.35; }
+
+.batch-report { display: grid; gap: var(--s3); }
+.batch-report-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.batch-report-stat {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.22);
+}
+.batch-report-stat strong { color: var(--accent-2); font: 600 20px/1 var(--font-label); }
+.batch-report-section { display: grid; gap: var(--s2); min-width: 0; }
+.batch-report-section h3 { margin: 0; color: var(--text); font-size: 13px; }
+.batch-report-list { display: grid; gap: var(--s1); }
+.batch-report-entry {
+    min-width: 0;
+    padding: 6px var(--s2);
+    border-left: 2px solid var(--line-strong);
+    background: rgba(0, 0, 0, 0.16);
+    color: var(--muted);
+    font: 12px/1.4 var(--font-code);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .copy-mode-grid { grid-template-columns: 1fr; }
+    .batch-report-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .result-list { display: flex; flex-direction: column; gap: 3px; }
 .result-row {
@@ -679,7 +922,7 @@ pre.code {
     border: 1px solid transparent;
 }
 .result-row:hover { background: var(--panel-2); border-color: var(--line); }
-.result-row .grow { flex: 1; }
+.result-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .result-row .id { color: var(--muted); font-size: 12px; font-family: Consolas, monospace; }
 
 .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, 46px); gap: 7px; }
@@ -728,6 +971,12 @@ input.invalid, textarea.invalid { border-color: var(--bad) !important; }
 .designer { display: flex; flex-direction: column; gap: 10px; }
 .designer-body { display: grid; grid-template-columns: 220px minmax(320px, 1fr) 320px; gap: 10px; align-items: start; }
 @media (max-width: 1500px) { .designer-body { grid-template-columns: 200px minmax(300px, 1fr) 290px; } }
+@media (max-width: 1100px) {
+    /* На ноутбуке 1024px палитра и холст остаются рядом, а свойства уходят ниже:
+     * три минимальные колонки иначе не помещаются в ширину editor-pane. */
+    .designer-body { grid-template-columns: minmax(180px, 0.7fr) minmax(300px, 1.3fr); }
+    .designer-body > .designer-props { grid-column: 1 / -1; }
+}
 .designer-side { max-height: calc(100vh - 260px); overflow-y: auto; }
 .designer-center { min-width: 0; }
 .designer-canvas-host { outline: none; }

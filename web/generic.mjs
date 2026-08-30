@@ -13,6 +13,12 @@ const REF_PICKERS = {
     GameObjectTemplate: "gameobject",
 };
 
+/** Поля generic хранят dotted key одним значением; для JSON Pointer это один сегмент. */
+function diagnosticPath(bucket, key) {
+    const segment = String(key ?? "").replace(/~/g, "~0").replace(/\//g, "~1");
+    return `/params/${bucket}/${segment}`;
+}
+
 /** Ключ enum-значения → подпись (если справочник знает перевод). */
 function enumLabel(ctx, enumName, key) {
     const values = enumName ? ctx.catalog?.enums?.[enumName]?.values : undefined;
@@ -156,28 +162,32 @@ function listWidget(field, path, params, onChange, ctx) {
     if (!field.supported) {
         return h(
             "div",
-            { class: "field" },
+            { class: "field", dataset: { diagnosticPath: diagnosticPath("lists", path) } },
             h("label", { class: "title" }, fieldLabel(field.name)),
             h("div", { class: "hint" }, "Этот список требует сложных аргументов и пока заполняется только в коде вручную."),
         );
     }
 
     const columns = field.params.filter((param) => !(param.name === "mod" && param.kind === "text"));
+    const listPath = diagnosticPath("lists", path);
     return h(
         "div",
-        { class: "field" },
+        { class: "field", dataset: { diagnosticPath: listPath } },
         h("label", { class: "title" }, fieldLabel(field.name)),
         ...rows.map((row, index) =>
             h(
                 "div",
-                { class: "effect-card", style: { padding: "8px" } },
+                { class: "effect-card", dataset: { diagnosticPath: `${listPath}/${index}` }, style: { padding: "8px" } },
                 h(
                     "div",
                     { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "flex-end" } },
                     ...columns.map((param) =>
                         h(
                             "div",
-                            { style: { flex: param.kind === "loc" || param.kind === "position" ? "1 1 100%" : "1 1 120px" } },
+                            {
+                                dataset: { diagnosticPath: `${listPath}/${index}/${String(param.name ?? "").replace(/~/g, "~0").replace(/\//g, "~1")}` },
+                                style: { flex: param.kind === "loc" || param.kind === "position" ? "1 1 100%" : "1 1 120px" },
+                            },
                             h("div", { class: "small muted" }, fieldLabel(param.name[0].toUpperCase() + param.name.slice(1)), param.optional ? " (необяз.)" : ""),
                             valueWidget(param, row[param.name], (value, options) => {
                                 row[param.name] = value;
@@ -224,7 +234,7 @@ function renderFieldGroup(fields, prefix, params, onChange, ctx, depth = 0) {
             nodes.push(
                 h(
                     "details",
-                    { class: "card", open: depth === 0 && field.fields.length <= 4 },
+                    { class: "card", dataset: { diagnosticPath: diagnosticPath("values", path) }, open: depth === 0 && field.fields.length <= 4 },
                     h("summary", { style: { cursor: "pointer", fontWeight: "600" } }, fieldLabel(field.name), h("span", { class: "muted small" }, ` · ${field.name}`)),
                     h("div", { style: { marginTop: "10px" } }, ...renderFieldGroup(field.fields, path, params, onChange, ctx, depth + 1)),
                 ),
@@ -239,7 +249,7 @@ function renderFieldGroup(fields, prefix, params, onChange, ctx, depth = 0) {
         nodes.push(
             h(
                 "div",
-                { class: "field" },
+                { class: "field", dataset: { diagnosticPath: diagnosticPath("values", path) } },
                 h("label", { class: "title" }, label, label !== field.name ? h("span", { class: "muted small" }, ` · ${field.name}`) : null),
                 valueWidget(field, params.values[path], (value, options) => {
                     params.values[path] = value;
@@ -257,7 +267,7 @@ export function renderGenericEditor(registry, params, onChange, ctx, { modify = 
     const createFields = (modify ? [] : registry.createExtra ?? []).map((param) =>
         h(
             "div",
-            { class: "field" },
+            { class: "field", dataset: { diagnosticPath: diagnosticPath("createExtra", param.name) } },
             h("label", { class: "title" }, param.label, param.optional ? h("span", { class: "muted" }, " (необязательно)") : null),
             valueWidget(
                 { kind: param.kind, values: param.enumName ? ctx.catalog?.enums?.[param.enumName]?.values?.map((entry) => ({ key: entry.key })) ?? [] : [], enumName: param.enumName },

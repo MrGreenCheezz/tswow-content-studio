@@ -4,11 +4,12 @@
 // Инструмент задуман универсальным: ни один путь не зашит в код, всё либо
 // определяется автоматически, либо задаётся в studio.config.json.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_VISIBLE, isLocaleCode } from "../shared/locales.mjs";
+import { writeFileAtomic } from "./atomic.mjs";
 
 export const STUDIO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /**
@@ -146,7 +147,7 @@ export function saveConfig(patch) {
         if (patch.dataset === undefined) config.dataset = "";
     }
     cached = null;
-    writeFileSync(
+    writeFileAtomic(
         CONFIG_FILE,
         `${JSON.stringify(
             {
@@ -163,7 +164,7 @@ export function saveConfig(patch) {
             null,
             4,
         )}\n`,
-        "utf8",
+        { encoding: "utf8" },
     );
     return loadConfig({ reload: true });
 }

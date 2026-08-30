@@ -6,6 +6,7 @@ import { helpFor } from "/shared/effect-help.mjs";
 import { debounce, h, modal, mount, plain } from "./ui.mjs";
 import { modelPreview } from "./modelview.mjs";
 import { entityLabel } from "./locale.mjs";
+import { createAsyncPickerGuard } from "./async-picker.mjs";
 
 // ── Бейдж ссылки: «#133 · Огненный шар ✓» или «#999 · не найдено ⚠» ────────
 
@@ -164,6 +165,7 @@ export function pickIcon(current) {
             let items = [];
             let shown = 0;
             let observer = null;
+            const requests = createAsyncPickerGuard();
             const sentinel = h("div", { class: "icon-grid-sentinel", style: { gridColumn: "1 / -1", height: "1px" } });
 
             /** Дорисовать следующую порцию плиток. */
@@ -181,10 +183,18 @@ export function pickIcon(current) {
             };
 
             const load = async (query) => {
+                const request = requests.begin({ query });
                 try {
                     const result = await api.searchIcons(query, 100000);
-                    items = result.items;
-                    if (result.total > items.length) items = items.concat((await api.searchIcons(query, 100000, items.length)).items);
+                    if (!request.isCurrent()) return;
+                    let nextItems = result.items;
+                    if (result.total > nextItems.length) {
+                        const next = await api.searchIcons(query, 100000, nextItems.length);
+                        if (!request.isCurrent()) return;
+                        nextItems = nextItems.concat(next.items);
+                    }
+                    if (!request.isCurrent()) return;
+                    items = nextItems;
                     shown = 0;
                     observer?.disconnect();
                     mount(grid, items.length === 0 ? h("div", { class: "muted", style: { gridColumn: "1 / -1" } }, "Ничего не найдено") : null);
@@ -195,10 +205,12 @@ export function pickIcon(current) {
                     const active = grid.querySelector("button.active");
                     if (active) active.scrollIntoView({ block: "nearest" });
                 } catch (error) {
+                    if (!request.isCurrent()) return;
                     mount(grid, h("div", { class: "banner bad" }, error.message));
                 }
             };
 
+            search.addEventListener("input", () => requests.invalidate());
             search.addEventListener("input", debounce(() => load(search.value), 200));
             load(current ? String(current).replace(/^.*\\/, "") : "");
             setTimeout(() => search.focus(), 30);
@@ -244,6 +256,7 @@ export function pickSound(current) {
             const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
             const search = h("input", { type: "text", placeholder: "Название звука, например: fire cast или blizzard" });
             const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+            const requests = createAsyncPickerGuard();
 
             const row = (entry) => {
                 const files = (entry.files ?? []).filter((file) => soundExtension(file.file));
@@ -281,15 +294,19 @@ export function pickSound(current) {
             };
 
             const load = async (query) => {
+                const request = requests.begin({ query });
                 try {
                     const result = await api.searchSounds(query, 60);
+                    if (!request.isCurrent()) return;
                     mount(list, ...(result.items.length === 0 ? [h("div", { class: "muted" }, "Ничего не найдено")] : result.items.map(row)));
                     mount(counter, t("Показано {1} из {2}", { 1: result.items.length, 2: result.total }));
                 } catch (error) {
+                    if (!request.isCurrent()) return;
                     mount(list, h("div", { class: "banner bad" }, error.message));
                 }
             };
 
+            search.addEventListener("input", () => requests.invalidate());
             search.addEventListener("input", debounce(() => load(search.value), 250));
             load("");
             setTimeout(() => search.focus(), 30);
@@ -322,6 +339,7 @@ export function pickSpellVisual(current) {
             const list = h("div", { class: "result-list" }, h("div", { class: "muted" }, "Загрузка…"));
             const search = h("input", { type: "text", placeholder: "Заклинание, чей вид взять: например, Огненный шар" });
             const counter = h("div", { class: "small muted", style: { margin: "4px 0 6px" } });
+            const requests = createAsyncPickerGuard();
 
             const row = (sample) =>
                 h(
@@ -342,15 +360,19 @@ export function pickSpellVisual(current) {
                 );
 
             const load = async (query) => {
+                const request = requests.begin({ query });
                 try {
                     const result = await api.searchSpellVisuals(query, 60);
+                    if (!request.isCurrent()) return;
                     mount(list, ...(result.items.length === 0 ? [h("div", { class: "muted" }, "Ничего не найдено")] : result.items.map(row)));
                     mount(counter, t("Показано {1} из {2}", { 1: result.items.length, 2: result.total }));
                 } catch (error) {
+                    if (!request.isCurrent()) return;
                     mount(list, h("div", { class: "banner bad" }, error.message));
                 }
             };
 
+            search.addEventListener("input", () => requests.invalidate());
             search.addEventListener("input", debounce(() => load(search.value), 250));
             load("");
             setTimeout(() => search.focus(), 30);
@@ -383,6 +405,7 @@ export function pickSpell(current, { title = "Выбор заклинания" }
             const PAGE = 60;
             let query = "";
             let shown = 0;
+            const requests = createAsyncPickerGuard();
 
             const spellRow = (spell) =>
                 h(
@@ -414,12 +437,30 @@ export function pickSpell(current, { title = "Выбор заклинания" }
                     h("div", { class: "id" }, `#${spell.id}`),
                 );
 
-            const more = h("button", { class: "btn small ghost", style: { margin: "6px 0" }, onClick: () => load(query, { append: true }) }, "Показать ещё");
+            const more = h(
+                "button",
+                {
+                    class: "btn small ghost",
+                    style: { margin: "6px 0" },
+                    // Пока новый текст ждёт debounce, старая кнопка ещё видна.
+                    // Не возобновляем старый query: при изменившемся поле это
+                    // должен быть новый поиск, а не append старой страницы.
+                    onClick: () => {
+                        const text = search.value;
+                        load(text, { append: text === query });
+                    },
+                },
+                "Показать ещё",
+            );
 
             const load = async (text, { append = false } = {}) => {
-                query = text;
+                const nextQuery = text;
+                const offset = append ? shown : 0;
+                const request = requests.begin({ query: nextQuery, offset, append });
                 try {
-                    const result = await api.searchSpells(query, PAGE, append ? shown : 0);
+                    const result = await api.searchSpells(nextQuery, PAGE, offset);
+                    if (!request.isCurrent()) return;
+                    query = nextQuery;
                     const rows = result.items.map(spellRow);
                     if (append) {
                         more.remove();
@@ -438,10 +479,12 @@ export function pickSpell(current, { title = "Выбор заклинания" }
                     mount(counter, total === 0 ? "" : t("Показано {1} из {2}", { 1: shown, 2: total }));
                     if (shown < total) list.append(more);
                 } catch (error) {
+                    if (!request.isCurrent()) return;
                     mount(list, h("div", { class: "banner bad" }, error.message));
                 }
             };
 
+            search.addEventListener("input", () => requests.invalidate());
             search.addEventListener("input", debounce(() => load(search.value), 250));
             load(current ? String(current) : "");
             setTimeout(() => search.focus(), 30);
@@ -499,17 +542,22 @@ export function pickDatabaseEntry(kind, current, { preview = "" } = {}) {
             const STEP = 60;
             let limit = STEP;
             let query = "";
+            const requests = createAsyncPickerGuard();
 
             const load = async (text, { grow = false } = {}) => {
-                query = text;
-                limit = grow ? Math.min(500, limit + STEP) : STEP;
+                const nextQuery = text;
+                const nextLimit = grow ? Math.min(500, limit + STEP) : STEP;
+                const request = requests.begin({ query: nextQuery, limit: nextLimit, grow });
                 try {
-                    const { items, note } = await source.search(query, limit);
-                    const capped = items.length >= limit;
+                    const { items, note } = await source.search(nextQuery, nextLimit);
+                    if (!request.isCurrent()) return;
+                    query = nextQuery;
+                    limit = nextLimit;
+                    const capped = items.length >= nextLimit;
                     mount(
                         list,
                         note ? h("div", { class: "banner warn small", title: "Живая база знает больше: в ней виден контент ваших модулей." }, note) : null,
-                        ...localRows(kind, close, query),
+                        ...localRows(kind, close, nextQuery),
                         items.length === 0 ? h("div", { class: "muted" }, source.empty) : null,
                         ...items.map((entry) =>
                             h(
@@ -537,17 +585,29 @@ export function pickDatabaseEntry(kind, current, { preview = "" } = {}) {
                                   { class: "small muted", style: { margin: "6px 0" } },
                                   t("Показано {1} — найдено больше", { 1: items.length }),
                                   " ",
-                                  limit < 500
-                                      ? h("button", { class: "btn small ghost", onClick: () => load(query, { grow: true }) }, "Показать ещё")
+                                  nextLimit < 500
+                                      ? h(
+                                            "button",
+                                            {
+                                                class: "btn small ghost",
+                                                onClick: () => {
+                                                    const text = search.value;
+                                                    load(text, { grow: text === query });
+                                                },
+                                            },
+                                            "Показать ещё",
+                                        )
                                       : h("span", {}, t("уточните запрос")),
                               )
                             : null,
                     );
                 } catch (error) {
-                    mount(list, ...localRows(kind, close, query), h("div", { class: "banner warn small" }, error.message));
+                    if (!request.isCurrent()) return;
+                    mount(list, ...localRows(kind, close, nextQuery), h("div", { class: "banner warn small" }, error.message));
                 }
             };
 
+            search.addEventListener("input", () => requests.invalidate());
             search.addEventListener("input", debounce(() => load(search.value), 300));
             load(current ? String(current) : "");
             setTimeout(() => search.focus(), 30);

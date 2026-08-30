@@ -1,7 +1,7 @@
 // Рецепты раздела «Мир и события»: игровые события по расписанию, рыбалка
 // в зоне, маршруты полётов.
 
-import { hasRef, numberOr, numberRefOr, recipeDefaults, refOr, withNotes } from "./common.mjs";
+import { hasRef, hasWorldPointCoordinates, numberOr, numberRefOr, recipeDefaults, refOr, withNotes } from "./common.mjs";
 
 export const WORLD_COMMON_FIELDS = [
     { name: "name", label: "Название", type: "loc", required: true, hint: "Для события — описание в базе; для маршрута — подпись в коде." },
@@ -20,7 +20,7 @@ const WEEKDAYS = [
 
 const cleanPoints = (list, limit = 60) =>
     (Array.isArray(list) ? list : [])
-        .filter((point) => point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y)))
+        .filter(hasWorldPointCoordinates)
         .slice(0, limit)
         .map((point) => ({ map: numberOr(point.map, 0), x: numberOr(point.x, 0), y: numberOr(point.y, 0), z: numberOr(point.z, 0), o: numberOr(point.o, 0) }));
 

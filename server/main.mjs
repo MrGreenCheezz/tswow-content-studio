@@ -12,7 +12,7 @@ import { currentDataset, listDatasets, loadConfig, looksLikeInstall, saveConfig,
 import { buildEntityCatalog, resetEntityCatalog } from "./catalog/entities.mjs";
 import { buildCatalog, resetCatalog } from "./catalog/index.mjs";
 import { resetDbc, searchAreas, searchSpells } from "./dbc.mjs";
-import { buildIR, emitEntity, generateModule } from "./codegen/index.mjs";
+import { buildIR, emitEntity, generateModule, inspectGenerationInput, requiredFieldDiagnostics } from "./codegen/index.mjs";
 import { extractIcons, iconCatalog, iconFileFor, iconFolders, iconsStatus, resetIcons, searchIcons } from "./icons.mjs";
 import { addModuleTexture, moduleTexturePreview, moduleTexturesInfo, removeModuleTexture } from "./assets.mjs";
 import { classTalentTabs } from "./talenttabs.mjs";
@@ -25,9 +25,19 @@ import { fractionFromWorld, pointFromFraction, resetWorldMap, zoneAtWorld, zoneB
 import { resetTerrain } from "./terrain.mjs";
 import { importEntity } from "./importer.mjs";
 import { importList } from "./importlists.mjs";
+import { diagnosticsFromLegacy, normalizeDiagnostic, normalizeDiagnostics } from "../shared/diagnostics.mjs";
 import { KITS, kitById } from "../shared/kits.mjs";
+import { recoverBatchTransaction } from "./batch.mjs";
 import { checkReferences, lookup, lookupMany, resetLookups } from "./lookup.mjs";
-import { dependentsOf, stripRefs } from "./refs.mjs";
+import {
+    commitEntityRename,
+    dependentsOf,
+    previewEntityRename,
+    recoverEntityRename,
+    stripRefs,
+    whereUsed,
+    withEntityWriteLock,
+} from "./refs.mjs";
 import {
     adoptModule,
     applyKit,
@@ -94,14 +104,15 @@ import { resetSpellVisuals, searchSpellVisuals, visualOfSpell } from "./spellvis
 import { resetSounds, searchSounds, soundFile } from "./sounds.mjs";
 import { creatureNorm, itemBudget, resetCurves } from "./curves.mjs";
 import { armorComponents, characterMesh, characterRaces, resetCharacter } from "./character.mjs";
-import { archiveAddonLogic, buildAddon, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
+import { archiveAddonLogic, buildAddonUnlocked, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
 import { extractUiTextures, searchUiTextures, uiFileFor, uiTexturesStatus } from "./textures.mjs";
 import { eventList, extractFrameXml, frameXmlStatus, resetFrameXml, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
 import { frameTree, frameTrees, globalStrings } from "./framexml-tree.mjs";
 import { findDump, resetTdb, tdbIndex } from "./tdb.mjs";
 import { cancel as cancelJob, jobs, resetJobs } from "./jobs.mjs";
-import { typecheckModule } from "./validate.mjs";
+import { typecheckGeneratedModule } from "./validate.mjs";
 import { hasCyrillic, setLanguage, t } from "../shared/i18n.mjs";
+import { slugify } from "../shared/model.mjs";
 
 /** Английский словарь (shared/i18n/en.json) — грузится один раз; без него интерфейс остаётся русским. */
 let englishDictionary = null;
@@ -262,6 +273,71 @@ function studioState() {
         modules: installed ? listModules() : [],
         icons: iconFolders().length > 0,
     };
+}
+
+/**
+ * Полный preflight и подготовка кандидата без записи на диск. Вынесено в одно
+ * место, чтобы «Собрать» и «Проверить» никогда не расходились: Generate запишет
+ * только чистый кандидат, а Validate проверит его в staging.
+ */
+function prepareGeneration(moduleName) {
+    // Generate/Validate are read-only until the candidate is known to be valid.
+    // Legacy content/addon records are read in place here: their migration is a
+    // separate persistence concern and must not be a side effect of validation.
+    const entities = listAllEntities(moduleName, { migrate: false });
+    const input = inspectGenerationInput(entities);
+    let catalog;
+    try {
+        // When the installation is healthy, running the emitters even alongside
+        // broken JSON lets the user fix every blocker in one pass. If the catalog
+        // itself is unavailable, the cheap JSON diagnostics are still useful.
+        catalog = buildCatalog();
+    } catch (error) {
+        if (input.errors.length === 0) throw error;
+        const failure = new Error(`Сборка остановлена: проблемных записей — ${input.errors.length}.`);
+        failure.status = 422;
+        failure.details = { errors: input.errors, warnings: [], excluded: input.excluded, diagnostics: input.diagnostics };
+        throw failure;
+    }
+    const generation = generateModule(moduleName, entities, catalog);
+    if (generation.errors.length > 0) {
+        const error = new Error(`Сборка остановлена: проблемных записей — ${generation.errors.length}.`);
+        error.status = 422;
+        error.details = {
+            errors: generation.errors,
+            warnings: generation.warnings,
+            excluded: generation.excluded,
+            diagnostics: generation.diagnostics,
+        };
+        throw error;
+    }
+    return { generation, entities };
+}
+
+function generateChecked(moduleName) {
+    const { generation } = prepareGeneration(moduleName);
+    const files = writeGenerated(moduleName, generation.outputs);
+    return { ...generation, files, directory: generatedDir(moduleName) };
+}
+
+/** Отсутствующий mode сохраняет прежнее поведение; валидация остаётся в едином batch-ядре. */
+function copyModeOf(body) {
+    return body?.mode === undefined ? "entity" : body.mode;
+}
+
+function remapContentBusy(error) {
+    if (error?.code !== "RENAME_BUSY") throw error;
+    error.code = "BATCH_BUSY";
+    error.details = { ...(error.details ?? {}), code: error.code };
+    throw error;
+}
+
+function withBatchContentLock(moduleName, kind, callback) {
+    let result;
+    try { result = withEntityWriteLock(moduleName, kind, callback); }
+    catch (error) { return remapContentBusy(error); }
+    if (result && typeof result.then === "function") return Promise.resolve(result).catch(remapContentBusy);
+    return result;
 }
 
 const ROUTES = [
@@ -629,14 +705,15 @@ const ROUTES = [
     {
         method: "GET",
         path: /^\/api\/modules\/([^/]+)\/export$/,
-        handle: (match) => exportModule(decodeURIComponent(match[1])),
+        handle: (match) => exportModule(decodeURIComponent(match[1]), { migrate: false }),
     },
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/import$/,
         handle: async (match, request) => {
             const body = await readBody(request);
-            return importModule(decodeURIComponent(match[1]), body.payload, { overwrite: Boolean(body.overwrite) });
+            const moduleName = decodeURIComponent(match[1]);
+            return importModule(moduleName, body.payload, { overwrite: body.overwrite === true });
         },
     },
     {
@@ -644,9 +721,44 @@ const ROUTES = [
         path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)\/copy$/,
         handle: async (match, request) => {
             const body = await readBody(request);
-            const entity = copyEntity(decodeURIComponent(match[1]), decodeURIComponent(match[2]), decodeURIComponent(match[3]), body.target, body.newId);
-            return { entity };
+            const kind = decodeURIComponent(match[2]);
+            const source = decodeURIComponent(match[1]);
+            const mode = copyModeOf(body);
+            const entity = copyEntity(
+                source,
+                kind,
+                decodeURIComponent(match[3]),
+                body.target,
+                body.newId,
+                { overwrite: body.overwrite === true, mode },
+            );
+            return { entity, copied: entity.copied ?? [{ kind: entity.kind, id: entity.id }], report: entity.report };
         },
+    },
+    {
+        method: "GET",
+        path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)\/where-used$/,
+        handle: (match) => whereUsed(decodeURIComponent(match[1]), decodeURIComponent(match[2]), decodeURIComponent(match[3])),
+    },
+    {
+        method: "POST",
+        path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)\/rename\/preview$/,
+        handle: async (match, request) => previewEntityRename(
+            decodeURIComponent(match[1]),
+            decodeURIComponent(match[2]),
+            decodeURIComponent(match[3]),
+            await readBody(request),
+        ),
+    },
+    {
+        method: "POST",
+        path: /^\/api\/modules\/([^/]+)\/entities\/([^/]+)\/([^/]+)\/rename$/,
+        handle: async (match, request) => commitEntityRename(
+            decodeURIComponent(match[1]),
+            decodeURIComponent(match[2]),
+            decodeURIComponent(match[3]),
+            await readBody(request),
+        ),
     },
     {
         method: "GET",
@@ -675,13 +787,22 @@ const ROUTES = [
             const kit = kitById(match[2]);
             if (!kit) throw new Error("Набор не найден.");
             const body = await readBody(request);
-            return { created: applyKit(decodeURIComponent(match[1]), kit, body.prefix ?? "").map((entity) => entity.id) };
+            const moduleName = decodeURIComponent(match[1]);
+            const entities = applyKit(moduleName, kit, body.prefix ?? "");
+            return { created: entities.map((entity) => entity.id), report: entities.report };
         },
     },
     {
         method: "GET",
         path: /^\/api\/modules$/,
-        handle: () => ({ modules: listModules() }),
+        handle: () => {
+            const modules = listModules();
+            for (const module of modules) {
+                recoverBatchTransaction(module.name);
+                recoverEntityRename(module.name);
+            }
+            return { modules };
+        },
     },
     {
         method: "POST",
@@ -695,12 +816,15 @@ const ROUTES = [
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/adopt$/,
-        handle: (match) => adoptModule(decodeURIComponent(match[1])),
+        handle: (match) => {
+            const moduleName = decodeURIComponent(match[1]);
+            return withBatchContentLock(moduleName, "", () => adoptModule(moduleName));
+        },
     },
     {
         method: "GET",
         path: /^\/api\/modules\/([^/]+)\/entities$/,
-        handle: (match) => ({ entities: listAllEntities(decodeURIComponent(match[1])) }),
+        handle: (match) => ({ entities: listAllEntities(decodeURIComponent(match[1]), { migrate: false }) }),
     },
     {
         method: "PUT",
@@ -709,16 +833,26 @@ const ROUTES = [
             const moduleName = decodeURIComponent(match[1]);
             const body = await readBody(request);
             if (!body.entity?.kind) throw new Error("Не указан тип контента.");
-            // У экрана интерфейса имя окна тянется за идентификатором, пока его не задали
-            // руками: решаем это до записи на диск, чтобы сохранение осталось одним.
-            const stored = body.entity.kind === "addon" ? readEntity(moduleName, "addon", body.entity.previousId || body.entity.id) : null;
-            const rename = body.entity.kind === "addon" ? prepareAddonRename(body.entity, stored) : { entity: body.entity, oldName: "", newName: "" };
-            const saved = saveEntity(moduleName, rename.entity);
-            // Файл логики принадлежит человеку: при переезде записи он едет следом, а при
-            // смене имени окна ему правят импорт и create<Имя> — без этого аддон перестаёт
-            // собираться из-за ссылки на исчезнувший generated/ui.
-            if (saved.kind === "addon") renameAddonLogic(moduleName, saved.movedFrom || saved.id, saved.id, rename.oldName, rename.newName);
-            return { entity: saved };
+            const previousId = body.entity.previousId ? slugify(body.entity.previousId) : "";
+            const nextId = slugify(body.entity.id);
+            if (previousId && previousId !== nextId) {
+                const error = new Error("Смена идентификатора требует preview и подтверждения полного графа ссылок.");
+                error.code = "RENAME_PREVIEW_REQUIRED";
+                error.status = 409;
+                error.details = { code: error.code, from: previousId, to: nextId };
+                throw error;
+            }
+            return withEntityWriteLock(moduleName, body.entity.kind, () => {
+                // У экрана интерфейса имя окна тянется за идентификатором, пока его не задали
+                // руками: решаем это до записи на диск, чтобы сохранение осталось одним.
+                const stored = body.entity.kind === "addon" ? readEntity(moduleName, "addon", body.entity.previousId || body.entity.id) : null;
+                const rename = body.entity.kind === "addon" ? prepareAddonRename(body.entity, stored) : { entity: body.entity, oldName: "", newName: "" };
+                const saved = saveEntity(moduleName, rename.entity);
+                // Файл логики принадлежит человеку: при переезде записи он едет следом, а при
+                // смене имени окна ему правят импорт и create<Имя>.
+                if (saved.kind === "addon") renameAddonLogic(moduleName, saved.movedFrom || saved.id, saved.id, rename.oldName, rename.newName);
+                return { entity: saved };
+            });
         },
     },
     {
@@ -736,6 +870,7 @@ const ROUTES = [
             const moduleName = decodeURIComponent(match[1]);
             const kind = decodeURIComponent(match[2]);
             const id = decodeURIComponent(match[3]);
+            return withEntityWriteLock(moduleName, kind, () => {
 
             // Раньше удаление было просто стиранием файла: квест продолжал ссылаться
             // на исчезнувшее существо, и узнать об этом можно было только на проверке
@@ -769,6 +904,7 @@ const ROUTES = [
             // иначе следующая сборка аддона не компилируется.
             const archived = kind === "addon" ? archiveAddonLogic(moduleName, id) : "";
             return { deleted: true, ...(archived ? { archived } : {}), ...(cleaned.length ? { cleaned } : {}) };
+            });
         },
     },
     {
@@ -783,16 +919,37 @@ const ROUTES = [
                 return { code: `${result.code}
 
 // ── ${result.screenName}: файл логики (создаётся один раз) ──
-${result.logic}`, warnings: result.warnings, variable: result.screenName };
+${result.logic}`, warnings: result.warnings, variable: result.screenName, diagnostics: diagnosticsFromLegacy(
+                    { warnings: result.warnings },
+                    {
+                        source: "preflight",
+                        warningCode: "GENERATION_WARNING",
+                        entity: {
+                            kind: String(body.entity.kind ?? ""),
+                            id: String(body.entity.id ?? ""),
+                            label: String(body.entity.name?.ru || body.entity.name?.en || body.entity.id || ""),
+                        },
+                    },
+                ) };
+            }
+            const required = requiredFieldDiagnostics(body.entity);
+            if (required.length > 0) {
+                const error = new Error(`Предпросмотр остановлен: обязательных полей не заполнено — ${required.length}.`);
+                error.status = 422;
+                error.details = { errors: required, warnings: [], diagnostics: required };
+                throw error;
             }
             const result = emitEntity(body.entity, buildCatalog(), moduleName);
-            return { code: result.code, warnings: result.warnings, variable: result.variable };
+            return { code: result.code, warnings: result.warnings, variable: result.variable, diagnostics: result.diagnostics };
         },
     },
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/addon\/build$/,
-        handle: (match) => buildAddon(decodeURIComponent(match[1])),
+        handle: (match) => {
+            const moduleName = decodeURIComponent(match[1]);
+            return withBatchContentLock(moduleName, "addon", () => buildAddonUnlocked(moduleName));
+        },
     },
     {
         // Свои картинки модуля: список, добавление (PNG → BLP) и удаление.
@@ -816,17 +973,34 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName };
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/addon\/validate$/,
-        handle: (match) => typecheckAddon(decodeURIComponent(match[1])),
+        handle: async (match) => {
+            const result = await typecheckAddon(decodeURIComponent(match[1]));
+            const diagnostics = diagnosticsFromLegacy(result, {
+                severity: "blocker",
+                errorCode: "TYPESCRIPT_ERROR",
+                source: "typescript",
+            });
+            if (!result.ok && !diagnostics.some((diagnostic) => diagnostic.severity === "blocker")) {
+                diagnostics.push(
+                    normalizeDiagnostic(result.raw || result.summary, {
+                        severity: "blocker",
+                        code: result.skipped ? "TYPESCRIPT_CHECK_SKIPPED" : "TYPESCRIPT_PROCESS_FAILED",
+                        source: "typescript",
+                    }),
+                );
+            }
+            return { ...result, diagnostics: normalizeDiagnostics(diagnostics) };
+        },
     },
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/generate$/,
         handle: (match) => {
             const moduleName = decodeURIComponent(match[1]);
-            const entities = listAllEntities(moduleName);
-            const { outputs, warnings } = generateModule(moduleName, entities, buildCatalog());
-            const files = writeGenerated(moduleName, outputs);
-            return { files, warnings, directory: generatedDir(moduleName) };
+            return withBatchContentLock(moduleName, "", () => {
+                const { files, warnings, excluded, directory, diagnostics } = generateChecked(moduleName);
+                return { files, warnings, excluded, directory, diagnostics };
+            });
         },
     },
     {
@@ -834,21 +1008,51 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName };
         path: /^\/api\/modules\/([^/]+)\/validate$/,
         handle: async (match) => {
             const moduleName = decodeURIComponent(match[1]);
-            const result = await typecheckModule(moduleName);
-            // Компилятор не знает, есть ли существо №299 в базе — проверяем отдельно.
-            try {
-                result.references = await checkReferences(listAllEntities(moduleName), buildIR);
-            } catch (error) {
-                // Справочник недоступен: объясняем, но результат компилятора не теряем
-                result.references = { problems: [], checked: 0, unavailable: true, note: `Ссылки проверить не удалось: ${error.message}` };
-            }
-            return result;
+            return withBatchContentLock(moduleName, "", async () => {
+                const { generation, entities } = prepareGeneration(moduleName);
+                const result = await typecheckGeneratedModule(moduleName, generation.outputs);
+                // Компилятор не знает, есть ли существо №299 в базе — проверяем отдельно.
+                try {
+                    result.references = await checkReferences(entities, buildIR);
+                } catch (error) {
+                    // Справочник недоступен: объясняем, но результат компилятора не теряем
+                    const note = `Ссылки проверить не удалось: ${error.message}`;
+                    result.references = {
+                        problems: [],
+                        checked: 0,
+                        unavailable: true,
+                        note,
+                        diagnostics: [normalizeDiagnostic(note, { severity: "warning", code: "REFERENCE_CHECK_UNAVAILABLE", source: "references" })],
+                    };
+                }
+                const diagnostics = normalizeDiagnostics([
+                    ...diagnosticsFromLegacy(generation, { source: "preflight" }),
+                    ...diagnosticsFromLegacy(result, { source: "typescript" }),
+                    ...diagnosticsFromLegacy({ references: result.references }, { source: "references" }),
+                ]);
+                return {
+                    ...result,
+                    ok: result.ok && !diagnostics.some((diagnostic) => diagnostic.severity === "blocker"),
+                    warnings: generation.warnings,
+                    excluded: generation.excluded,
+                    diagnostics,
+                };
+            });
         },
     },
     {
         method: "POST",
         path: /^\/api\/modules\/([^/]+)\/eject$/,
-        handle: (match) => ejectModule(decodeURIComponent(match[1])),
+        handle: (match) => {
+            const moduleName = decodeURIComponent(match[1]);
+            return withBatchContentLock(moduleName, "", ({ locks }) => {
+                const result = ejectModule(moduleName, { preserveContentLock: true });
+                const content = join(modulePath(moduleName), "content");
+                const contentLock = locks.find((lock) => lock.parentDirectory === content);
+                if (contentLock) contentLock.removeParentOnRelease = true;
+                return result;
+            });
+        },
     },
     {
         method: "GET",
@@ -1009,7 +1213,12 @@ async function handle(request, response) {
             }
             // Обработчик может уточнить ответ: свой код (409 «есть зависимые») и
             // данные, без которых сообщение бесполезно (список этих зависимых).
-            sendJson(response, error.closeConnection ? 413 : (error.status ?? 400), { error: error.message, ...(error.details ?? {}) });
+            sendJson(response, error.closeConnection ? 413 : (error.status ?? 400), {
+                error: error.message,
+                ...(error.code && !error.details?.code ? { code: error.code } : {}),
+                ...(error.report && !error.details?.report ? { report: error.report } : {}),
+                ...(error.details ?? {}),
+            });
         }
         return;
     }
@@ -1032,6 +1241,19 @@ function openBrowser(address) {
  * закрывают, а баннер и открытие браузера им только мешают.
  */
 export function createStudioServer() {
+    // Valid interrupted batch/rename transactions are rolled back or cleaned
+    // before the first request. Conflicts stay on disk and surface on the next
+    // module mutation instead of preventing Studio from starting at all.
+    try {
+        for (const module of listModules()) {
+            try { recoverBatchTransaction(module.name); }
+            catch { /* conflict remains intact and is reported by module/mutation routes */ }
+            try { recoverEntityRename(module.name); }
+            catch { /* conflict remains intact and is reported by module/mutation routes */ }
+        }
+    } catch {
+        // An unconfigured installation is a normal first-run state.
+    }
     return createServer((request, response) => {
         handle(request, response).catch((error) => {
             console.error(error);

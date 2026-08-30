@@ -7,6 +7,7 @@
 
 import { areaIndex, openDbc, spellIndex } from "./dbc.mjs";
 import { findWorld, sqlStatus } from "./sql.mjs";
+import { normalizeDiagnostic, normalizeDiagnostics } from "../shared/diagnostics.mjs";
 import { KINDS } from "../shared/model.mjs";
 import { locText } from "../shared/locales.mjs";
 import { loadConfig } from "./config.mjs";
@@ -125,10 +126,38 @@ const REGISTRY_KIND = {
     SkillLines: "skill",
 };
 
-function push(list, kind, id, where) {
+function push(list, kind, id, where, path = "") {
     if (id && typeof id === "object" && id.local) return; // запись этого же модуля
     const number = Number(id) || 0;
-    if (number > 0) list.push({ kind, id: number, where });
+    if (number > 0) list.push({ kind, id: number, where, path });
+}
+
+function pointerSegment(value) {
+    return String(value).replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+/**
+ * IR хранит уже преобразованные ссылки, а Problems Center должен открыть поле
+ * исходного JSON. Для простых числовых ссылок путь можно восстановить без
+ * догадок: используем его только когда значение встречается ровно один раз.
+ * Неоднозначный результат безопаснее оставить на уровне записи.
+ */
+function uniqueReferencePath(entity, id) {
+    const matches = [];
+    const visit = (value, path) => {
+        if (value === null || value === undefined) return;
+        if (typeof value === "object") {
+            if (!Array.isArray(value) && value.local) return;
+            for (const [key, child] of Object.entries(value)) visit(child, `${path}/${pointerSegment(key)}`);
+            return;
+        }
+        if ((typeof value === "number" || typeof value === "string") && String(value).trim() && Number(value) === id) matches.push(path);
+    };
+    if (Number(entity.target) === id) matches.push("/target");
+    if (Number(entity.parent) === id) matches.push("/parent");
+    visit(entity.params, "/params");
+    const unique = [...new Set(matches)];
+    return unique.length === 1 ? unique[0] : "";
 }
 
 /**
@@ -140,7 +169,7 @@ export function collectReferences(entity, ir) {
     const refs = [];
     const label = locText(entity.name, loadConfig().primaryLocale) || entity.id;
     // Правка игровой записи — тоже ссылка: её видно в панели «на что ссылается».
-    if (entity.kind !== "generic" && entity.mode === "modify") push(refs, entity.kind, entity.target, "правится запись игры");
+    if (entity.kind !== "generic" && entity.mode === "modify") push(refs, entity.kind, entity.target, "правится запись игры", "/target");
     switch (entity.kind) {
         case "spell": {
             push(refs, "spell", ir.parent, "заклинание-основа");
@@ -245,7 +274,20 @@ export function collectReferences(entity, ir) {
         default:
             break;
     }
-    return refs.map((ref) => ({ ...ref, entity: label }));
+    const sourceEntity = {
+        kind: String(entity.kind ?? ""),
+        id: String(entity.id ?? ""),
+        label: String(label ?? ""),
+    };
+    return refs.map((ref) => ({
+        ...ref,
+        path: ref.path || uniqueReferencePath(entity, ref.id),
+        entity: label,
+        sourceEntity,
+        sourceEntityKind: sourceEntity.kind,
+        sourceEntityId: sourceEntity.id,
+        sourceEntityLabel: sourceEntity.label,
+    }));
 }
 
 /** Проверка всех ссылок набора сущностей → список проблем. */
@@ -254,6 +296,7 @@ export async function checkReferences(entities, buildIR) {
     let unavailable = false;
     let offline = false;
     let checked = 0;
+    const unavailableReasons = new Set();
     for (const kind of Object.keys(KINDS)) {
         for (const entity of entities[kind] ?? []) {
             if (entity.broken || entity.enabled === false) continue;
@@ -266,7 +309,10 @@ export async function checkReferences(entities, buildIR) {
             for (const ref of collectReferences(entity, ir)) {
                 const result = await lookup(ref.kind, ref.id);
                 if (result.found === null) {
-                    if (result.note) unavailable = true;
+                    if (result.note) {
+                        unavailable = true;
+                        unavailableReasons.add(result.note);
+                    }
                     continue;
                 }
                 checked++;
@@ -275,7 +321,34 @@ export async function checkReferences(entities, buildIR) {
             }
         }
     }
-    return { problems, checked, unavailable, offline, sql: sqlStatus() };
+    const diagnostics = problems.map((problem) =>
+        normalizeDiagnostic(problem, {
+            severity: "warning",
+            code: "REFERENCE_NOT_FOUND",
+            path: problem.path,
+            hint: problem.where,
+            source: "references",
+        }),
+    );
+    if (unavailable) {
+        diagnostics.push(
+            normalizeDiagnostic([...unavailableReasons].join(" "), {
+                severity: "warning",
+                code: "REFERENCE_CHECK_UNAVAILABLE",
+                source: "references",
+            }),
+        );
+    }
+    if (offline) {
+        diagnostics.push(
+            normalizeDiagnostic("Предметы, существа и объекты проверены по дампу TDB (консоль tswow не запущена): записи ваших модулей и правки базы там не видны.", {
+                severity: "info",
+                code: "REFERENCE_CHECK_OFFLINE",
+                source: "references",
+            }),
+        );
+    }
+    return { problems, checked, unavailable, offline, sql: sqlStatus(), diagnostics: normalizeDiagnostics(diagnostics) };
 }
 
 const KIND_LABEL = {

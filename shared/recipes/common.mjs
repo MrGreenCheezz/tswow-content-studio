@@ -1,5 +1,6 @@
 // Общие помощники рецептов: значения по умолчанию и мелкие утилиты.
 
+import { normalizeDiagnostic } from "../diagnostics.mjs";
 import { isLocalRef } from "../model.mjs";
 
 export function numberOr(value, fallback) {
@@ -56,16 +57,66 @@ export function labelOf(options, value) {
 /** Типы полей, которые ссылаются на другую запись игры или модуля. */
 const REFERENCE_TYPES = new Set(["spell", "item", "creature", "gameobject", "quest", "area", "localOrNumber"]);
 
+/** Совпадает с тем, какие точки мира переживают нормализацию рецептов. */
+export function hasWorldPointCoordinates(point) {
+    return Boolean(point) && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y));
+}
+
 /** Пусто ли значение поля — по типу поля, а не «на глазок». */
-function isEmptyValue(field, value) {
+function isEmptyValue(field, value, { primaryLocale = "" } = {}) {
     if (REFERENCE_TYPES.has(field.type)) return !hasRef(value);
     if (field.type === "number" || field.type === "percent" || field.type === "seconds") return !(Number(value) > 0);
+    if (field.type === "spawns") return !Array.isArray(value) || !value.some(hasWorldPointCoordinates);
     if (Array.isArray(value)) return value.length === 0;
     if (field.type === "loc" || field.type === "locLong") {
         if (typeof value === "string") return !value.trim();
+        if (primaryLocale) return !String(value?.[primaryLocale] ?? "").trim();
         return !value || !Object.values(value).some((text) => typeof text === "string" && text.trim());
     }
     return !String(value ?? "").trim();
+}
+
+function missingRequiredFields(recipe, values, options = {}) {
+    return (recipe?.fields ?? []).filter((field) => field.required && isEmptyValue(field, values?.[field.name], options));
+}
+
+function entityLabel(entity) {
+    if (typeof entity?.label === "string" && entity.label.trim()) return entity.label;
+    if (typeof entity?.name === "string" && entity.name.trim()) return entity.name;
+    if (entity?.name && typeof entity.name === "object") {
+        const localized = entity.name.ru || entity.name.en || Object.values(entity.name).find((value) => typeof value === "string" && value.trim());
+        if (localized) return localized;
+    }
+    return String(entity?.id ?? "");
+}
+
+function requiredMessage(field) {
+    return field.requiredNote || `Не заполнено обязательное поле «${field.label}» — без него запись создастся, но работать не будет.`;
+}
+
+function requiredBlockerMessage(field) {
+    return `Заполните обязательное поле «${field.label}» перед сборкой. Черновик можно сохранить.`;
+}
+
+/** Canonical blockers для пустых обязательных параметров рецепта. */
+export function requiredDiagnostics(recipe, values, entity = {}, options = {}) {
+    const pathPrefix = Array.isArray(options.pathPrefix) ? options.pathPrefix : ["params"];
+    const diagnosticEntity = {
+        kind: String(entity?.kind ?? ""),
+        id: String(entity?.id ?? ""),
+        label: entityLabel(entity),
+    };
+    return missingRequiredFields(recipe, values, options).map((field) =>
+        normalizeDiagnostic({
+            severity: "blocker",
+            code: "REQUIRED_FIELD",
+            message: requiredBlockerMessage(field),
+            diagnosticEntity,
+            path: [...pathPrefix, field.name],
+            hint: field.hint ?? "",
+            source: "recipe",
+        }),
+    );
 }
 
 /**
@@ -83,15 +134,13 @@ function isEmptyValue(field, value) {
  */
 export function requiredNotes(recipe, values) {
     const notes = [];
-    for (const field of recipe?.fields ?? []) {
-        if (!field.required) continue;
-        if (!isEmptyValue(field, values?.[field.name])) continue;
+    for (const field of missingRequiredFields(recipe, values)) {
         // Пустая строка в requiredNote — «поле обязательное, но говорит о нём
         // генератор сам». Так у маршрута полёта форма ставит звёздочку, а
         // человек не получает два сообщения об одной и той же беде.
         if (field.requiredNote === "") continue;
         // Рецепт может знать последствие точнее общей фразы.
-        notes.push(field.requiredNote ?? `Не заполнено обязательное поле «${field.label}» — без него запись создастся, но работать не будет.`);
+        notes.push(requiredMessage(field));
     }
     return notes;
 }
