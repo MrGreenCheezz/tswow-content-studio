@@ -636,7 +636,7 @@ details.field[open] > summary { margin-bottom: var(--s2); }
 /* Список выбора с моделью сбоку: слева строки, справа то, что берёшь */
 .picker-with-preview { display: flex; gap: var(--s3); align-items: flex-start; }
 .picker-with-preview .result-list { flex: 1; min-width: 0; }
-.picker-preview-side { width: 216px; flex: none; }
+.picker-preview-side { width: 216px; flex: none; position: sticky; top: var(--s2); }
 .picker-preview .model-preview-body { flex-direction: column; align-items: stretch; margin-top: var(--s1); }
 .picker-preview .model-canvas { width: 100%; height: 190px; }
 @media (max-width: 760px) { .picker-with-preview { flex-direction: column; } .picker-preview-side { width: 100%; } }

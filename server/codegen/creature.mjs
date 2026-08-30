@@ -235,6 +235,9 @@ export function emitCreature(ir, _catalog, _moduleName, warnings = []) {
     writer.blank();
     if (ir.model > 0) {
         writer.line("// Внешний вид: номер модели существа-донора.");
+        // create(parent) копирует все модели основы. Явно выбранная модель
+        // должна заменить их, иначе движок всё ещё может выбрать модель основы.
+        if (Number(ir.parent) > 0) writer.line(`${variable}.Models.clearAll();`);
         writer.line(`${variable}.Models.addIds(${ir.model});`);
     } else if (!ir.parent) {
         if (!ir.edit) warnings.push(`«${locLabel(ir.name, ir.id)}»: не выбран внешний вид — существо будет невидимым.`);

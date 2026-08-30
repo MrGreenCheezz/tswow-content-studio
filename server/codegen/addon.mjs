@@ -1103,8 +1103,7 @@ const CONDITION_TESTS = {
  */
 export function emitLogicStub(ir, screenName, handlers, moduleName, widgets = []) {
     const variable = variableName(screenName);
-    const slash = String(ir.slash || "").replace(/^\/+/, "").replace(/[^A-Za-z0-9_-]/g, "").toLowerCase();
-    const upper = (slash || screenName).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+    const upper = (String(ir.slash || "").replace(/^\/+/, "").replace(/[^A-Za-z0-9_-]/g, "").toLowerCase() || screenName).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
 
     // Человеческие имена виджетов — из макета: в списке элементов они понятнее id.
     const names = new Map();
@@ -1146,15 +1145,6 @@ export function emitLogicStub(ir, screenName, handlers, moduleName, widgets = []
         "});",
         "",
     );
-
-    if (slash) {
-        lines.push(
-            `// Открыть/закрыть окно командой /${slash}`,
-            `_G["SLASH_${upper}1"] = "/${slash}";`,
-            `SlashCmdList["${upper}"] = () => ${variable}.toggle();`,
-            "",
-        );
-    }
 
     lines.push(
         "// ── События игры ───────────────────────────────────────────────────────────",

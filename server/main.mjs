@@ -104,7 +104,7 @@ import { resetSpellVisuals, searchSpellVisuals, visualOfSpell } from "./spellvis
 import { resetSounds, searchSounds, soundFile } from "./sounds.mjs";
 import { creatureNorm, itemBudget, resetCurves } from "./curves.mjs";
 import { armorComponents, characterMesh, characterRaces, resetCharacter } from "./character.mjs";
-import { archiveAddonLogic, buildAddonUnlocked, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
+import { archiveAddonLogic, buildAddonAndFinalize, buildAddonUnlocked, prepareAddonRename, previewAddon, renameAddonLogic, typecheckAddon } from "./addon.mjs";
 import { extractUiTextures, searchUiTextures, uiFileFor, uiTexturesStatus } from "./textures.mjs";
 import { eventList, extractFrameXml, frameXmlStatus, resetFrameXml, searchTemplates, standardFrames, templateByName } from "./framexml.mjs";
 import { frameTree, frameTrees, globalStrings } from "./framexml-tree.mjs";
@@ -948,7 +948,7 @@ ${result.logic}`, warnings: result.warnings, variable: result.screenName, diagno
         path: /^\/api\/modules\/([^/]+)\/addon\/build$/,
         handle: (match) => {
             const moduleName = decodeURIComponent(match[1]);
-            return withBatchContentLock(moduleName, "addon", () => buildAddonUnlocked(moduleName));
+            return withBatchContentLock(moduleName, "addon", () => buildAddonAndFinalize(moduleName));
         },
     },
     {

@@ -12,7 +12,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { emitAddonScreen, emitBlizzardTweaks, emitLogicStub, variableName } from "./codegen/addon.mjs";
 import { localizeCode } from "./codegen/emit.mjs";
 import { BLIZZARD_FRAMES } from "../shared/ui-model.mjs";
-import { installPaths, STUDIO_ROOT } from "./config.mjs";
+import { currentDataset, installPaths, STUDIO_ROOT } from "./config.mjs";
 import { runProcess } from "./proc.mjs";
 import { listEntities, modulePath } from "./project.mjs";
 import { defaultScreen, pascalCase } from "../shared/ui-model.mjs";
@@ -32,6 +32,8 @@ const ADDON_COMMITTED_SUFFIX = "-committed";
 const ADDON_MANIFEST = ".studio-manifest.json";
 const ADDON_SUPPORT_JOURNAL = ".studio-support.json";
 const ADDON_LOCK_DIRECTORY = ".studio-ui.lock";
+const TSWOW_ADDON_ENTRYPOINT = join("bin", "scripts", "runtime", "runtime", "TSWoW.js");
+const ADDON_FINALIZE_TIMEOUT = 10 * 60 * 1000;
 
 function studioVersion() {
     try {
@@ -625,6 +627,116 @@ export function buildAddonUnlocked(moduleName, { faults = {} } = {}) {
     return buildAddonLocked(moduleName, root, generated, { faults });
 }
 
+/**
+ * Проверяет не исходники Studio, а то, что реально читает клиент: FrameXML.toc,
+ * опубликованный TSAddons/<module>/addon и зарегистрированный aggregate-модуль.
+ * TSWoW сам владеет TS→Lua, поэтому здесь только проверка его observable output.
+ */
+export function inspectAddonFinalization(moduleName) {
+    const dataset = currentDataset();
+    if (!dataset) {
+        return { ok: false, skipped: false, summary: "Для публикации аддона не выбран датасет tswow." };
+    }
+    const frameXml = join(dataset.path, "luaxml", "Interface", "FrameXML");
+    const toc = join(frameXml, "FrameXML.toc");
+    const moduleSegments = String(moduleName).split(".");
+    const tocModule = moduleSegments.join("\\");
+    const finalAddon = join(frameXml, "TSAddons", ...moduleSegments, "addon");
+    const tocEntry = `TSAddons\\${tocModule}\\addon\\addon.lua`;
+    if (!existsSync(toc)) {
+        return { ok: false, skipped: false, summary: "TSWoW завершился без итогового FrameXML.toc.", dataset: dataset.id, toc };
+    }
+    const tocText = readFileSync(toc, "utf8");
+    if (!tocText.split(/\r?\n/).some((line) => line.trim() === tocEntry)) {
+        return { ok: false, skipped: false, summary: `Итоговый FrameXML.toc не содержит ${tocEntry}. Модуль не подключён к датасету.`, dataset: dataset.id, toc, tocEntry };
+    }
+    if (!existsSync(join(finalAddon, "addon.lua"))) {
+        return { ok: false, skipped: false, summary: "TSWoW не опубликовал addon.lua в итоговый TSAddons.", dataset: dataset.id, toc, finalAddon };
+    }
+
+    const sourceGenerated = join(addonDir(moduleName), "generated", "ui");
+    for (const file of readdirSync(sourceGenerated, { withFileTypes: true })) {
+        if (!file.isFile() || !file.name.endsWith(".ts")) continue;
+        const finalFile = join(finalAddon, "generated", "ui", file.name.replace(/\.ts$/, ".lua"));
+        if (!existsSync(finalFile)) {
+            return { ok: false, skipped: false, summary: `TSWoW не опубликовал ${file.name} в итоговый аддон.`, dataset: dataset.id, toc, finalAddon, missing: finalFile };
+        }
+    }
+    for (const file of readdirSync(addonDir(moduleName), { withFileTypes: true })) {
+        if (!file.isFile() || !file.name.endsWith(".logic.ts")) continue;
+        const finalFile = join(finalAddon, file.name.replace(/\.ts$/, ".lua"));
+        if (!existsSync(finalFile)) {
+            return { ok: false, skipped: false, summary: `TSWoW не опубликовал ${file.name} в итоговый аддон.`, dataset: dataset.id, toc, finalAddon, missing: finalFile };
+        }
+    }
+    const allScreens = join(finalAddon, "generated", "ui", "all-screens.lua");
+    if (!existsSync(allScreens) || !/tstl_register_module/.test(readFileSync(allScreens, "utf8"))) {
+        return { ok: false, skipped: false, summary: "Итоговый all-screens.lua не зарегистрирован как TSTL-модуль.", dataset: dataset.id, toc, finalAddon, missing: allScreens };
+    }
+    return { ok: true, skipped: false, summary: "Аддон собран и опубликован в итоговый TSAddons/FrameXML.", dataset: dataset.id, toc, finalAddon, tocEntry };
+}
+
+/**
+ * Запускает официальный TSWoW BuildCommand. Отдельный процесс намеренен:
+ * Dataset/Addon API живёт в инсталляции tswow, а Studio не должна дублировать
+ * его компилятор и правила RequirePreload/FrameXML.toc.
+ */
+export async function finalizeAddon(moduleName) {
+    const paths = installPaths();
+    const entrypoint = join(paths.root, TSWOW_ADDON_ENTRYPOINT);
+    if (!existsSync(entrypoint)) {
+        return { ok: false, skipped: true, summary: "Исходники аддона собраны, но в инсталляции не найден TSWoW runtime для финальной публикации.", entrypoint };
+    }
+    const dataset = currentDataset();
+    if (!dataset) {
+        return { ok: false, skipped: false, summary: "Исходники аддона собраны, но в инсталляции нет датасета для финальной публикации.", entrypoint };
+    }
+    // В штатной инсталляции используем её pinned Node. В dev/test-install без
+    // bin/node оставляем разрешение через PATH: process.execPath на Windows
+    // иногда содержит 8.3-путь, который недоступен дочернему процессу.
+    const node = existsSync(paths.node) ? paths.node : "node";
+    const processResult = await runProcess(node, [entrypoint, "build", "addon", dataset.id, moduleName], { cwd: paths.root, timeout: ADDON_FINALIZE_TIMEOUT });
+    const output = `${processResult.stdout}${processResult.stderr}`.trim().slice(0, 4000);
+    if (processResult.timedOut) {
+        return {
+            ok: false,
+            skipped: false,
+            summary: "TSWoW build addon превысил лимит ожидания (10 минут).",
+            entrypoint,
+            dataset: dataset.id,
+            code: processResult.code,
+            output,
+        };
+    }
+    if (processResult.code !== 0) {
+        return {
+            ok: false,
+            skipped: false,
+            summary: `TSWoW build addon завершился с кодом ${processResult.code}.`,
+            entrypoint,
+            dataset: dataset.id,
+            code: processResult.code,
+            output,
+        };
+    }
+    const final = inspectAddonFinalization(moduleName);
+    return { ...final, entrypoint, code: processResult.code, output };
+}
+
+/** Source generation + TSWoW finalization for the HTTP route. */
+export async function buildAddonAndFinalize(moduleName, { faults = {} } = {}) {
+    const source = buildAddonUnlocked(moduleName, { faults });
+    const packaging = await finalizeAddon(moduleName);
+    if (!packaging.ok && !packaging.skipped) {
+        const error = new Error(packaging.summary);
+        error.status = 422;
+        error.code = "ADDON_FINALIZATION_FAILED";
+        error.details = { finalization: packaging, source };
+        throw error;
+    }
+    return { ...source, packaging };
+}
+
 function buildAddonLocked(moduleName, root, generated, { faults }) {
     recoverAddonGeneratedSnapshotUnlocked(generated);
     // Запись без идентификатора собрать некуда: раньше из такой получался файл
@@ -673,7 +785,7 @@ function buildAddonLocked(moduleName, root, generated, { faults }) {
         const alias = `${variableName(screen.screenName)}Module`;
         if (screen.ir.mode === "blizzard") {
             logicImports.push(`import * as ${alias} from "./${screen.screenName}";`);
-            logicNames.push({ alias, key: screen.entity.id });
+            logicNames.push({ alias, key: screen.entity.id, screenName: screen.screenName, slash: "", slashName: "" });
             continue;
         }
         const logicFile = join(root, `${screen.entity.id}.logic.ts`);
@@ -681,7 +793,9 @@ function buildAddonLocked(moduleName, root, generated, { faults }) {
             logicStubs.push({ file: logicFile, code: localizeCode(emitLogicStub(screen.ir, screen.screenName, screen.handlers, moduleName, screen.widgets)) });
         }
         logicImports.push(`import * as ${alias} from "../../${screen.entity.id}.logic";`);
-        logicNames.push({ alias, key: screen.entity.id });
+        const slash = String(screen.ir.slash || "").replace(/^\/+/, "").replace(/[^A-Za-z0-9_-]/g, "").toLowerCase();
+        const slashName = (slash || screen.screenName).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+        logicNames.push({ alias, key: screen.entity.id, screenName: screen.screenName, slash, slashName });
     }
 
     // Существующая логика только читается: её байты сборка никогда не перезаписывает.
@@ -699,6 +813,13 @@ function buildAddonLocked(moduleName, root, generated, { faults }) {
         }
     }
 
+    const slashRegistrations = logicNames.flatMap((entry) => entry.slash ? [
+        `if (!_G["SLASH_${entry.slashName}1"]) {`,
+        `    _G["SLASH_${entry.slashName}1"] = "/${entry.slash}";`,
+        `    SlashCmdList["${entry.slashName}"] = () => (_G[${JSON.stringify(`${entry.screenName}Screen`)}] as { toggle(): void }).toggle();`,
+        "}",
+    ] : []);
+
     outputs.push({
         file: SCREENS_FILE,
         code: localizeCode([
@@ -710,6 +831,12 @@ function buildAddonLocked(moduleName, root, generated, { faults }) {
             "",
             ...logicImports,
             "",
+            ...(slashRegistrations.length ? [
+                "/** Slash-команды из Designer публикуются в generated-owned aggregate.",
+                " * Guard оставляет существующую ручную регистрацию без двойной подписки. */",
+                ...slashRegistrations,
+                "",
+            ] : []),
             "/** Модули экранов. Обращение к ним обязательно: иначе tstl выбросит импорты как неиспользуемые. */",
             "export const screens = {",
             ...logicNames.map((entry) => `    ${JSON.stringify(entry.key)}: ${entry.alias},`),

@@ -60,6 +60,22 @@ describe("кодогенератор", { skip: installed ? false : "нет ус�
         assert.match(code, /\.Level\.set\(/, "поля рецепта должны печататься");
     });
 
+    it("явная модель заменяет модели существа-основы", () => {
+        const { code } = emitEntity(creature({ parent: 1234, model: 9876 }), catalog, "test");
+        assert.match(code, /std\.CreatureTemplates\.create\(MODULE, "test-mob", 1234\)/);
+        const clear = code.indexOf(".Models.clearAll();");
+        const add = code.indexOf(".Models.addIds(9876);");
+        assert.ok(clear >= 0, `при явной модели нужно очистить скопированные модели основы:\n${code}`);
+        assert.ok(add > clear, `явную модель нужно добавить после очистки моделей основы:\n${code}`);
+    });
+
+    it("без явной модели сохраняется наследование модели основы", () => {
+        const { code, warnings } = emitEntity(creature({ parent: 1234, model: 0 }), catalog, "test");
+        assert.match(code, /std\.CreatureTemplates\.create\(MODULE, "test-mob", 1234\)/);
+        assert.doesNotMatch(code, /\.Models\.(?:clearAll|addIds)\(/);
+        assert.doesNotMatch(warnings.join(" | "), /не выбран внешний вид/);
+    });
+
     it("правка игровой записи грузится через load", () => {
         const { code } = emitEntity(creature({ mode: "modify", target: 448 }), catalog, "test");
         assert.match(code, /std\.CreatureTemplates\.load\(448\)/);

@@ -1514,7 +1514,11 @@ async function buildAddon() {
         }
         const result = await api.buildAddon(buildModule);
         if (!draftContextIsCurrent(buildModule, buildRevision)) return;
-        toast(`Аддон записан: ${result.files.length} файлов в ${result.directory}`, "good");
+        if (result.packaging && !result.packaging.ok) {
+            toast(result.packaging.summary || "Исходники аддона записаны, но финальная публикация не выполнена", "bad");
+        } else {
+            toast(`Аддон собран и опубликован: ${result.files.length} исходных файлов в ${result.directory}`, "good");
+        }
         for (const created of result.created ?? []) toast(`Создан файл: ${created}`, "good");
         for (const warning of result.warnings ?? []) toast(warning, "bad");
         state.diagnostics = canonicalDiagnostics(result, { source: "addon" });
